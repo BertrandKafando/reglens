@@ -1,0 +1,40 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Corpus files are downloaded by `make corpus`, never committed
+corpus/raw/
+# Caches, model weights
+.cache/
+models/
+*.safetensors
+*.gguf
+*.bin
+
+# Local tooling
+.codebase-memory/
+.ipynb_checkpoints/
+
+# Google service-account keys and any other credential file
+secrets/
+*service-account*.json
+credentials*.json
+config/groups.local.yaml
+
+# Web chat
+web/node_modules/
+web/dist/
+
+# Personal notes
+notes/
+web/test-results/
+web/playwright-report/

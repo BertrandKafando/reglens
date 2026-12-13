@@ -1,0 +1,12 @@
+# Quality gate thresholds (eval/gate.py, in CI).
+# null = not enforced yet. Set them from the first measured baseline (Day 3),
+# never from a guess.
+golden: golden_v1.jsonl
+thresholds:
+  recall_at_5: null
+  mrr: null
+  citation_accuracy: null
+  faithfulness: null
+  refusal_accuracy: null
+  sql_execution_accuracy: null
+  router_accuracy: null

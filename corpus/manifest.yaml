@@ -1,0 +1,90 @@
+# Public regulatory texts. Raw files are NOT committed: `make corpus` downloads
+# them into corpus/raw/ and verifies sha256.
+#
+# - EU texts are fetched from the EU Publications Office Cellar API (official,
+#   machine-readable; eur-lex.europa.eu itself blocks scripted downloads).
+#   `source_url` is the human-readable EUR-Lex page used in citations.
+# - sha256 is recorded from the first verified download (`download --record`),
+#   version_date is read from the document itself (OJ date / signature date).
+#   Never fill either by guessing.
+# - expected_articles: official article count, used as a parsing quality check.
+#
+# Attribution: EU texts © European Union, https://eur-lex.europa.eu/
+# (reuse authorised under Commission Decision 2011/833/EU, source acknowledged).
+
+documents:
+  - id: dora-en
+    regulation: DORA
+    title: Regulation (EU) 2022/2554 (Digital Operational Resilience Act)
+    language: en
+    format: html
+    download_url: http://publications.europa.eu/resource/celex/32022R2554
+    accept: application/xhtml+xml
+    accept_language: eng
+    source_url: https://eur-lex.europa.eu/eli/reg/2022/2554/oj/eng
+    version_date: 2022-12-27  # OJ L 333, 27.12.2022
+    sha256: "cf50d8f023d23b2a56f535aaee0760eba7f1925ef08a9858c5c31d43d414f46b"
+    allowed_principals: [anyone]  # public text
+    expected_articles: 64
+
+  - id: dora-fr
+    regulation: DORA
+    title: Règlement (UE) 2022/2554 (DORA)
+    language: fr
+    format: html
+    download_url: http://publications.europa.eu/resource/celex/32022R2554
+    accept: application/xhtml+xml
+    accept_language: fra
+    source_url: https://eur-lex.europa.eu/eli/reg/2022/2554/oj/fra
+    version_date: 2022-12-27  # JO L 333 du 27.12.2022
+    sha256: "b1ae836d79ba2831d3be11834b359eb5a0cf099cc3e478d1b2ef3198061e7c57"
+    allowed_principals: [anyone]  # public text
+    expected_articles: 64
+
+  - id: gdpr-en
+    regulation: GDPR
+    title: Regulation (EU) 2016/679 (General Data Protection Regulation)
+    language: en
+    format: html
+    download_url: http://publications.europa.eu/resource/celex/32016R0679
+    accept: application/xhtml+xml
+    accept_language: eng
+    source_url: https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng
+    version_date: 2016-05-04  # OJ L 119, 4.5.2016
+    sha256: "962539af03738bf552319ff4ce42d69e5f95a576307c4dfed7bf87e81b646b9d"
+    allowed_principals: [anyone]  # public text
+    expected_articles: 99
+
+  - id: ai-act-en
+    regulation: AI_ACT
+    title: Regulation (EU) 2024/1689 (Artificial Intelligence Act)
+    language: en
+    format: html
+    download_url: http://publications.europa.eu/resource/celex/32024R1689
+    accept: application/xhtml+xml
+    accept_language: eng
+    source_url: https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng
+    version_date: 2024-07-12  # OJ L series, 12.7.2024
+    sha256: "8f0b656302f9864cc87e040c371f209a9d65ae1a6cecc25ca5eb737e872d721a"
+    allowed_principals: [anyone]  # public text
+    expected_articles: 113
+
+  # Customer identification / KYC instruction (AML-CFT), published by the UMOA
+  # Banking Commission. URL to be confirmed by a human.
+  # The PDF text layer is itself OCR output (artefacts such as "TITRE 11" for II).
+  - id: bceao-003-03-2025-fr
+    regulation: BCEAO_003_03_2025
+    title: >-
+      Instruction n°003-03-2025 du 18 mars 2025 relative à l'identification, la
+      vérification de l'identité et la connaissance de la clientèle par les institutions
+      financières
+    language: fr
+    format: pdf
+    download_url: "https://cb-umoa.org/sites/default/files/2025-08/Instruction%20n%C2%B0003-03-2025%20du%2018%20mars%2025relative%20%C3%A0%20l%27identification-%20la%20v%C3%A9rification%20de%20l%27identit%C3%A9%20et%20la%20connaissance%20de%20la%20client%C3%A8le%20par%20les%20IF.pdf"
+    source_url: "https://cb-umoa.org/sites/default/files/2025-08/Instruction%20n%C2%B0003-03-2025%20du%2018%20mars%2025relative%20%C3%A0%20l%27identification-%20la%20v%C3%A9rification%20de%20l%27identit%C3%A9%20et%20la%20connaissance%20de%20la%20client%C3%A8le%20par%20les%20IF.pdf"
+    # From the publisher's title ("du 18 mars 2025"); the signature date is not
+    # legible in the PDF text. TO VERIFY by a human against the signed original.
+    version_date: 2025-03-18
+    sha256: "def4f3277b43bac6469042b816705e850b76d20de22cedf06606f3981d2cf849"
+    allowed_principals: [anyone]  # public text
+    expected_articles: 31  # "Article premier" .. "Article 31", contiguous in the text

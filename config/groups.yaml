@@ -1,0 +1,29 @@
+# Static directory for the demo: which demo user belongs to which groups.
+# RegLens has no real login and no live directory lookup (Google Admin SDK / Entra ID
+# is the documented next step). The caller is a demo user picked in the UI / API.
+#
+# The e-mail addresses must be the ones the Drive files are shared with, otherwise
+# nobody matches (deny by default). Placeholders below: put real test accounts in
+# config/groups.local.yaml (git-ignored) and set GROUPS_PATH to it.
+#
+# domains: Google Workspace domains the demo users belong to. A `domain:<d>` share in
+# Drive is only matched for users whose domain is listed here.
+
+domains: []
+
+# register_readers: who may query the register of information (SQL tool). Deny by
+# default: an empty list means nobody, not even an authenticated user.
+register_readers:
+  - group:compliance-team@example.com
+  - group:it-ops@example.com
+
+users:
+  alice.compliance@example.com:
+    name: Alice — Compliance officer
+    groups: [compliance-team@example.com]
+  bob.it@example.com:
+    name: Bob — IT operations
+    groups: [it-ops@example.com]
+  carol.analyst@example.com:
+    name: Carol — Business analyst (no internal group)
+    groups: []

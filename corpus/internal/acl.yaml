@@ -1,0 +1,42 @@
+# Sharing of the synthetic internal documents, as in the matrix of README.md.
+#
+# Read by `python -m reglens.ingest.run --source local` (make ingest-internal): the same
+# documents as the Google Drive demo folder, indexed straight from this repository with
+# these ACLs. The principals match the placeholder users of config/groups.yaml, so the
+# evaluation (permission pairs, leak rate) is reproducible on any machine and in CI,
+# without a Drive account or a real e-mail address.
+#
+# version_date is the date written in each document (not the file's mtime, which
+# changes with every checkout).
+#
+# Deny by default: a file missing from this list is not indexed, and an empty
+# allowed_principals matches nobody.
+
+documents:
+  - file: ict-third-party-risk-policy.md
+    title: ICT Third-Party Risk Policy (SYNTHETIC)
+    language: en
+    version_date: 2025-01-15  # approved by the Board
+    allowed_principals:
+      - group:compliance-team@example.com
+      - group:it-ops@example.com
+  - file: exit-plan-standard.md
+    title: Exit Plan Standard for Critical ICT Providers (SYNTHETIC)
+    language: en
+    version_date: 2025-03-01  # effective date
+    allowed_principals:
+      - group:compliance-team@example.com
+  - file: procedure-incidents-tic-fr.md
+    title: Procédure de déclaration des incidents TIC (SYNTHÉTIQUE)
+    language: fr
+    version_date: 2025-04-01  # "avril 2025"
+    allowed_principals:
+      - user:alice.compliance@example.com
+      - user:bob.it@example.com
+      - user:carol.analyst@example.com
+  - file: board-memo-provider-review-2025.md
+    title: "Board Memo: Annual Review of Critical ICT Providers 2025 (SYNTHETIC)"
+    language: en
+    version_date: 2025-10-10  # memo date
+    allowed_principals:
+      - user:alice.compliance@example.com

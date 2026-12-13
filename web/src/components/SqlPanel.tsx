@@ -1,0 +1,93 @@
+import type { SqlResult } from "../api/client";
+import type { Strings } from "../i18n";
+
+type Props = { sql: SqlResult; s: Strings; open?: boolean };
+
+const STATUS_STYLE: Record<SqlResult["status"], string> = {
+  answered: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  refused: "bg-slate-100 text-slate-700 ring-slate-200",
+  rejected: "bg-rose-50 text-rose-800 ring-rose-200",
+  error: "bg-rose-50 text-rose-800 ring-rose-200",
+};
+
+/** The SQL the model wrote, the SQL that ran, and its result: always shown, never hidden. */
+export function SqlPanel({ sql, s, open = true }: Props) {
+  const status = s[`sqlStatus_${sql.status}` as keyof Strings];
+  const showGenerated = sql.generated_sql && sql.generated_sql.trim() !== sql.executed_sql?.trim();
+
+  return (
+    <details
+      open={open}
+      data-testid="sql-panel"
+      className="rounded-2xl border border-slate-200 bg-white shadow-sm"
+    >
+      <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900">
+        <span aria-hidden>▦</span>
+        {s.sqlTitle}
+        <span
+          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${STATUS_STYLE[sql.status]}`}
+        >
+          {status}
+        </span>
+        {sql.status === "answered" && (
+          <span className="text-xs font-normal text-slate-500">
+            {sql.rows.length} {s.sqlRows}
+            {sql.truncated && ` · ${s.sqlTruncated}`}
+          </span>
+        )}
+      </summary>
+
+      <div className="space-y-3 border-t border-slate-100 px-4 py-3">
+        {sql.reason && <p className="text-sm text-slate-700">{sql.reason}</p>}
+
+        {showGenerated && (
+          <figure>
+            <figcaption className="mb-1 text-xs text-slate-500">{s.sqlGenerated}</figcaption>
+            <pre className="overflow-x-auto rounded-lg bg-slate-100 p-2.5 text-xs text-slate-800">
+              {sql.generated_sql}
+            </pre>
+          </figure>
+        )}
+        {sql.executed_sql && (
+          <figure>
+            <figcaption className="mb-1 text-xs text-slate-500">{s.sqlExecuted}</figcaption>
+            <pre
+              data-testid="executed-sql"
+              className="overflow-x-auto rounded-lg bg-slate-900 p-2.5 text-xs text-emerald-200"
+            >
+              {sql.executed_sql}
+            </pre>
+          </figure>
+        )}
+
+        {sql.columns.length > 0 && (
+          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200">
+            <table className="w-full text-left text-xs">
+              <thead className="sticky top-0 bg-slate-50 text-slate-600">
+                <tr>
+                  {sql.columns.map((c) => (
+                    <th key={c} scope="col" className="px-2.5 py-1.5 font-medium">
+                      {c}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sql.rows.map((row, i) => (
+                  <tr key={i}>
+                    {row.map((v, j) => (
+                      <td key={j} className="px-2.5 py-1.5 whitespace-nowrap text-slate-800">
+                        {v === null ? <span className="text-slate-400">∅</span> : String(v)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-[11px] text-slate-500">{s.sqlSynthetic}</p>
+      </div>
+    </details>
+  );
+}

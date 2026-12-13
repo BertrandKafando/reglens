@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: reglens
+      POSTGRES_PASSWORD: reglens
+      POSTGRES_DB: reglens
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reglens -d reglens"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  langfuse:
+    image: langfuse/langfuse:2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://reglens:reglens@postgres:5432/langfuse
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: local-dev-only-change-me
+      SALT: local-dev-only-change-me
+      TELEMETRY_ENABLED: "false"
+    ports:
+      - "3000:3000"
+
+  # API + built web chat on http://localhost:8080 (Dockerfile). Settings come from
+  # .env when present; the addresses of the other services are fixed here.
+  api:
+    build: .
+    image: reglens-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql://reglens:reglens@postgres:5432/reglens
+      SQL_READONLY_URL: postgresql://register_ro:register_ro@postgres:5432/reglens
+      LANGFUSE_HOST: http://langfuse:3000
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://host.docker.internal:8000/v1}
+      GROUPS_PATH: ${GROUPS_PATH:-config/groups.yaml}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8080:8080"
+    volumes:
+      - hf-cache:/data/hf                 # bge-m3, re-ranker, Docling models
+      - app-cache:/app/.cache             # parse cache, LLM cache + spend ledger
+      - corpus-raw:/app/corpus/raw        # downloaded regulations (make corpus)
+      - ./config:/app/config:ro           # groups.local.yaml (real test accounts) if any
+      - ./secrets:/app/secrets:ro         # Drive service-account key (never in the image)
+
+volumes:
+  pgdata:
+  hf-cache:
+  app-cache:
+  corpus-raw:

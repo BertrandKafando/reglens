@@ -1,0 +1,102 @@
+# Semantic layer of the register: what the tables and columns mean, units, allowed
+# joins and example questions. Injected in the text-to-SQL prompt (sql_v1). The eval
+# compares execution accuracy with and without the descriptions.
+#
+# SYNTHETIC register of information of the fictional bank Sahel Finance (DORA Art. 28(3)).
+
+schema: register
+description: >
+  Register of information on the bank's ICT third-party providers, the contracts
+  with them, the business functions they support, and ICT incidents. Synthetic data.
+
+tables:
+  business_functions:
+    description: Business functions of the bank, with their criticality under DORA.
+    columns:
+      function_id: {type: text, description: "Identifier, e.g. F01."}
+      name: {type: text, description: "Function name, e.g. 'Core banking'."}
+      criticality:
+        type: text
+        description: "Criticality of the function."
+        values: [critical, important, standard]
+      owner_department: {type: text, description: "Department accountable for the function."}
+      rto_hours: {type: integer, unit: hours, description: "Recovery time objective."}
+
+  ict_providers:
+    description: >
+      ICT third-party service providers. A provider is critical when one of its
+      contracts supports a critical function.
+    columns:
+      provider_id: {type: text, description: "Identifier, e.g. P02."}
+      name: {type: text, description: "Provider name, e.g. 'NimbusCloud'."}
+      country: {type: text, description: "Country of the provider, ISO 3166 alpha-2 (SN, FR, IE...)."}
+      provider_type:
+        type: text
+        values: [cloud, software, data_centre, managed_security, network, payment_infrastructure]
+      criticality:
+        type: text
+        description: "Highest criticality of the functions the provider supports."
+        values: [critical, important, standard]
+      intra_group: {type: boolean, description: "True if the provider belongs to the bank's group."}
+      exit_plan_status:
+        type: text
+        description: >
+          'none' = no exit plan; 'drafted' = written but never tested;
+          'tested' = tested (date in exit_plan_tested_on).
+        values: [none, drafted, tested]
+      exit_plan_tested_on: {type: date, description: "Date of the last exit plan test; NULL unless tested."}
+      exit_transition_months:
+        type: integer
+        unit: months
+        description: "Estimated time to move to another provider; NULL when there is no exit plan. Target: 6 months at most."
+      last_review_on: {type: date, description: "Date of the last annual review by Compliance."}
+
+  contracts:
+    description: Contracts for ICT services. One provider can have several contracts.
+    columns:
+      contract_id: {type: text, description: "Identifier, e.g. C001."}
+      provider_id: {type: text, description: "References ict_providers.provider_id."}
+      function_id: {type: text, description: "Business function supported; references business_functions.function_id."}
+      service: {type: text, description: "Service provided, e.g. 'cloud hosting and storage'."}
+      start_date: {type: date}
+      end_date: {type: date, description: "NULL = open-ended contract."}
+      annual_cost_eur: {type: numeric, unit: EUR per year}
+      data_location: {type: text, description: "Country where data is stored, ISO alpha-2."}
+      sub_outsourcing: {type: boolean, description: "True if the provider subcontracts part of the service."}
+      audit_rights: {type: boolean, description: "True if the contract grants audit and access rights to the bank and its supervisor."}
+      termination_notice_days: {type: integer, unit: days}
+
+  incidents:
+    description: ICT incidents, 2024-2025.
+    columns:
+      incident_id: {type: text, description: "Identifier, e.g. INC-001."}
+      provider_id: {type: text, description: "Provider involved; NULL for internal incidents (e.g. human error)."}
+      function_id: {type: text, description: "Business function affected."}
+      detected_at: {type: timestamptz}
+      resolved_at: {type: timestamptz, description: "NULL = still open."}
+      severity:
+        type: text
+        description: "Classification by the bank: major incidents are notified to the authority (DORA Art. 19)."
+        values: [minor, significant, major]
+      clients_affected: {type: integer}
+      reported_to_authority: {type: boolean}
+      root_cause:
+        type: text
+        values: [provider_outage, cyberattack, software_bug, human_error, network, data_centre]
+
+joins:
+  - contracts.provider_id = ict_providers.provider_id
+  - contracts.function_id = business_functions.function_id
+  - incidents.provider_id = ict_providers.provider_id
+  - incidents.function_id = business_functions.function_id
+
+examples:
+  - question: Which critical providers have no tested exit plan?
+    sql: >
+      SELECT name, exit_plan_status FROM ict_providers
+      WHERE criticality = 'critical' AND exit_plan_status <> 'tested' ORDER BY name
+  - question: Total annual cost of the contracts of each provider, most expensive first.
+    sql: >
+      SELECT p.name, sum(c.annual_cost_eur) AS annual_cost_eur
+      FROM contracts c JOIN ict_providers p ON p.provider_id = c.provider_id
+      GROUP BY p.name ORDER BY annual_cost_eur DESC

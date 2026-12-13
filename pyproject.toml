@@ -1,0 +1,75 @@
+[project]
+name = "reglens"
+version = "0.1.0"
+description = "RAG copilot on financial regulation (DORA, GDPR, AI Act, BCEAO) with exact article citations. Demo, not legal advice."
+readme = "README.md"
+requires-python = ">=3.11"
+# Dependencies are added day by day, when the component that needs them lands
+# (Docling / bge-m3 on Day 1, FastAPI on Day 2, sqlglot on Day 5, ...).
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    "docling>=2.15",
+    "sentence-transformers>=3.0",
+    "psycopg[binary]>=3.2",
+    "pgvector>=0.3",
+    "google-api-python-client>=2.130",
+    "google-auth>=2.30",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "psycopg-pool>=3.2",
+    "sqlglot>=26",
+    "anthropic>=1.0",
+    "mcp>=1.2",
+    "langfuse>=2.50,<3",
+    # Listed only to pin their wheel index below (pulled by sentence-transformers and
+    # docling); torchvision must come from the same index as torch.
+    "torch>=2.3",
+    "torchvision>=0.18",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "ruff>=0.6",
+]
+# vLLM is only installed on the GPU host (Kaggle/Colab/rented GPU).
+gpu = [
+    "vllm>=0.6",
+]
+
+# CPU-only torch on Linux (Docker image, CI): the default PyPI wheel bundles CUDA
+# (several GB) and RegLens runs embeddings and re-ranking on CPU. vLLM (GPU host)
+# is installed separately with the [gpu] extra.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reglens"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "integration: needs the Docker Compose stack (Postgres, Langfuse)",
+]
