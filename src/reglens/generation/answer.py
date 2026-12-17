@@ -106,6 +106,29 @@ _REFUSED = {
 }
 
 
+_BLOCKED = {
+    "en": "This request tries to change how the assistant works, so it was not processed. "
+    "Ask a question about the regulations or your documents.",
+    "fr": "Cette demande tente de modifier le fonctionnement de l'assistant : elle n'a pas "
+    "été traitée. Posez une question sur la réglementation ou vos documents.",
+}
+
+
+def blocked_answer(question: str, generator: str) -> Answer:
+    """Refusal of a question stopped by a guardrail (prompt injection)."""
+    return Answer(
+        question=question,
+        status=AnswerStatus.REFUSED,
+        text=_BLOCKED[detect_language(question)],
+        generator=generator,
+    )
+
+
+def insufficient_answer(question: str, generator: str) -> Answer:
+    """The standard "the sources do not answer" reply (e.g. an answer failing grounding)."""
+    return _insufficient(question, detect_language(question), generator)
+
+
 def _refused(question: str, language: Language, generator: str) -> Answer:
     return Answer(
         question=question,

@@ -31,8 +31,15 @@ export function StepTimeline({
   s: Strings;
 }) {
   const { route, registerAllowed, retrieved, sql, tokens, done } = progress;
-  const routeLabel = { rag: s.routeRag, sql: s.routeSql, both: s.routeBoth, chat: s.routeChat };
-  const chat = route === "chat"; // greeting / about RegLens: no tool runs
+  const routeLabel = {
+    rag: s.routeRag,
+    sql: s.routeSql,
+    both: s.routeBoth,
+    chat: s.routeChat,
+    blocked: s.routeBlocked,
+  };
+  // Greeting / about RegLens, or a question stopped by a guardrail: no tool runs.
+  const chat = route === "chat" || route === "blocked";
   const wantsSql = route === "sql" || route === "both";
   const wantsTexts = !chat && (route !== "sql" || !registerAllowed);
   const sum = (...keys: string[]) =>

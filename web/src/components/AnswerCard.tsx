@@ -51,6 +51,10 @@ export function AnswerText({
 export function AnswerCard({ response, s, onOpen }: Props) {
   const { answer, generations, timings_ms, trace_url } = response;
   const citations = answer.citations ?? [];
+  // Same kind of event once (e.g. one line for several masked data kinds).
+  const guardrails = (response.guardrails ?? []).filter(
+    (g, i, all) => g.action !== "redacted" || all.findIndex((x) => x.action === "redacted") === i,
+  );
   const statusLabel =
     answer.status === "answered"
       ? s.answered
@@ -77,6 +81,24 @@ export function AnswerCard({ response, s, onOpen }: Props) {
       <div className="mt-3">
         <AnswerText text={answer.text} ids={sourceIds(response)} onOpen={onOpen} />
       </div>
+
+      {guardrails.length > 0 && (
+        <div className="mt-4" data-testid="guardrails">
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            🛡️ {s.guardrails}
+          </h3>
+          <ul className="space-y-1 text-xs text-slate-600">
+            {guardrails.map((g, i) => (
+              <li key={i} title={g.rule}>
+                {s[`guardrail_${g.action}`]}
+                {g.action !== "redacted" && g.detail && (
+                  <span className="ml-1 font-mono text-slate-400">({g.detail})</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {citations.length > 0 && (
         <div className="mt-4">

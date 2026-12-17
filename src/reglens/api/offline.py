@@ -7,8 +7,10 @@ What is real here: the directory (config/groups.yaml), the ACLs (corpus/internal
 acl.yaml), the internal documents' text, the agent, the SQL validator and the
 deterministic register seed. What is not: retrieval is a keyword match over a few
 in-memory chunks (filtered with the same rule as the SQL filter, ACL ∩ principals),
-and the register runs in an in-memory SQLite copy of the seed, transpiled from
-Postgres by sqlglot. Never use it for an evaluation.
+the register runs in an in-memory SQLite copy of the seed, transpiled from Postgres by
+sqlglot, and accounts live in memory: one per directory user, all with the demo
+password OFFLINE_PASSWORD (offline demo only, never the real app). Never use it for an
+evaluation.
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ import yaml
 
 from reglens.api.app import create_app
 from reglens.api.services import Services
+from reglens.auth.passwords import hash_password
+from reglens.auth.store import MemoryStore
 from reglens.config import Settings
 from reglens.generation.fake import FakeClient
 from reglens.retrieval.access import load_directory
@@ -56,6 +60,8 @@ DORA_28 = RetrievedChunk(
     ),
     rrf_score=0.0,
 )
+# Offline demo only (in-memory accounts, placeholder users): not a secret.
+OFFLINE_PASSWORD = "reglens-offline-demo"
 STOPWORDS = {"the", "and", "what", "which", "does", "have", "our", "with", "for", "are"}
 
 
@@ -166,12 +172,17 @@ def build_offline_services(settings: Settings | None = None) -> Services:
     directory = load_directory(settings.groups_path)
     chunks = internal_chunks(Path(settings.internal_dir), Path(settings.internal_acl_path))
     chunks[DORA_28.chunk_id] = (DORA_28, {"anyone"})
+    store = MemoryStore()
+    password_hash = hash_password(OFFLINE_PASSWORD)
+    for email, user in directory.users.items():
+        store.add_account(email, user.name, password_hash)
     return Services(
         settings=settings,
         directory=directory,
         search=MemorySearch(chunks),
         llm=FakeClient(),
         run_sql=SqliteRegister(settings.sql_row_limit),
+        store=store,
     )
 
 

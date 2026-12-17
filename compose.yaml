@@ -45,7 +45,8 @@ services:
       DATABASE_URL: postgresql://reglens:reglens@postgres:5432/reglens
       SQL_READONLY_URL: postgresql://register_ro:register_ro@postgres:5432/reglens
       LANGFUSE_HOST: http://langfuse:3000
-      VLLM_BASE_URL: ${VLLM_BASE_URL:-http://host.docker.internal:8000/v1}
+      LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:-http://localhost:3000}   # trace links
+      VLLM_BASE_URL: ${COMPOSE_VLLM_BASE_URL:-http://host.docker.internal:8000/v1}  # not VLLM_BASE_URL: localhost in .env is the container itself
       GROUPS_PATH: ${GROUPS_PATH:-config/groups.yaml}
     extra_hosts:
       - "host.docker.internal:host-gateway"

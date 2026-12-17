@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     llm_cache_dir: str = ".cache/llm"
     vllm_base_url: str = "http://localhost:8000/v1"
     vllm_model: str = ""
+    vllm_api_key: SecretStr | None = None  # if the server was started with --api-key
+    # GPU price used to charge each call its GPU time (cost per 1,000 questions).
+    # 0 = not set: costs show as 0 and the benchmark must state the price separately.
+    vllm_gpu_usd_per_hour: float = Field(0.0, ge=0)
     temperature: float = 0.0
 
     # --- Text-to-SQL -------------------------------------------------------
@@ -76,6 +80,29 @@ class Settings(BaseSettings):
 
     # --- Observability -----------------------------------------------------
     langfuse_host: str = "http://localhost:3000"
+    # Address of the Langfuse UI for the browser, when it differs from langfuse_host
+    # (in Docker the API reaches http://langfuse:3000, the browser localhost:3000).
+    langfuse_public_url: str | None = None
+
+    # Accounts and sessions (accounts are created with `python -m reglens.auth.admin`).
+    session_ttl_hours: float = Field(12, gt=0)
+    # Set to true behind HTTPS: the session cookie is then never sent over plain HTTP.
+    cookie_secure: bool = False
+    password_min_length: int = Field(12, ge=8)
+    login_max_failures: int = Field(5, ge=1)
+    # Default account, created at startup if missing (never overwritten): handy for a
+    # fresh install. Its e-mail must be in the directory. Empty password = no account.
+    default_user_email: str = "berto@example.com"
+    default_user_name: str = "Berto"
+    default_user_password: SecretStr | None = None
+    # Follow-up questions: how many earlier turns the rewrite step sees.
+    history_turns: int = Field(3, ge=0, le=10)
+
+    # Guardrails (reglens.guardrails). On by default; turning one off is for measuring
+    # its effect in the eval, not for production.
+    guardrail_injection: bool = True  # block injected questions, drop injected chunks
+    guardrail_grounding: bool = True  # numbers of an answer must be in its cited sources
+    guardrail_pii: bool = True  # mask personal data before the model and in traces
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
 

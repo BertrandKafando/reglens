@@ -1,8 +1,12 @@
 """FastAPI app. Run: uv run uvicorn reglens.api.app:app --port 8080
 
-Access control is not done here: the API only turns the demo user into principals
-(static directory) and passes them to the agent; retrieval filters in SQL, and the SQL
-tool only runs for the directory's register_readers.
+Identity: the logged-in account (session cookie set by POST /auth/login; accounts are
+created by the administrator). Its e-mail gives the principals through the static
+directory; retrieval filters in SQL, and the SQL tool only runs for the directory's
+register_readers. Every route but /health, /metrics and /auth/login needs a session.
+
+Conversations are saved per account; a follow-up question is rewritten from the last
+turns before routing and retrieval. Another account's conversation is "not found".
 
 POST /ask returns the whole answer; POST /ask/stream returns the same answer as
 Server-Sent Events, step by step:
@@ -23,30 +27,41 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from reglens.agent.agent import AgentResult, Emit, run_agent
+from reglens.agent.followup import HistoryTurn
 from reglens.api.metrics import Metrics
 from reglens.api.models import (
     AskRequest,
     AskResponse,
-    DemoUserOut,
+    ConversationDetail,
+    ConversationOut,
     GenerationStats,
+    GuardrailEventOut,
     Health,
+    LoginRequest,
+    Me,
     SqlResultOut,
+    TurnOut,
 )
 from reglens.api.services import Services
+from reglens.auth.service import LoginFailed, TooManyAttempts
+from reglens.auth.store import Account
 from reglens.generation.base import BudgetExceeded
+from reglens.guardrails import GuardrailSettings
 from reglens.retrieval.access import UnknownUser, caller_principals, can_query_register
 from reglens.schemas import DISCLAIMER, Principal, RetrievedChunk
 from reglens.sql.text_to_sql import SqlOutcome
 
 _DONE = object()
+COOKIE = "reglens_session"
+TITLE_CHARS = 80
 
 
 def sql_out(outcome: SqlOutcome | None) -> SqlResultOut | None:
@@ -108,6 +123,26 @@ class RecordMetrics:
             self.metrics.observe_request(scope["method"], path, status, time.perf_counter() - start)
 
 
+def _services(request: Request) -> Services:
+    if request.app.state.services is None:  # built lazily: models load on first use
+        from reglens.api.services import build_services
+        from reglens.config import get_settings
+
+        request.app.state.services = build_services(get_settings())
+    return request.app.state.services
+
+
+def _current_account(request: Request) -> Account:
+    found = _services(request).auth.account(request.cookies.get(COOKIE))
+    if found is None:
+        raise HTTPException(status_code=401, detail="not logged in")
+    return found
+
+
+# Every route that takes this needs a valid session cookie (else 401).
+CurrentAccount = Annotated[Account, Depends(_current_account)]
+
+
 def create_app(services: Services | None = None, web_dist: str | Path | None = None) -> FastAPI:
     app = FastAPI(
         title="RegLens API",
@@ -117,22 +152,33 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
     app.state.services = services
     metrics = app.state.metrics = Metrics()
 
-    def svc(request: Request) -> Services:
-        if request.app.state.services is None:  # built lazily: models load on first use
-            from reglens.api.services import build_services
-            from reglens.config import get_settings
+    svc = _services
 
-            request.app.state.services = build_services(get_settings())
-        return request.app.state.services
-
-    def principals_for(s: Services, user: str | None) -> tuple[Principal, ...]:
+    def principals_of(s: Services, acc: Account) -> tuple[Principal, ...]:
         try:
-            return caller_principals(user, s.directory)
-        except UnknownUser as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            return caller_principals(acc.email, s.directory)
+        except UnknownUser as e:  # removed from the directory since login: deny
+            raise HTTPException(status_code=401, detail="not logged in") from e
 
-    def run(s: Services, body: AskRequest, emit: Emit | None = None) -> AskResponse:
-        principals = principals_for(s, body.user)
+    def history_of(s: Services, acc: Account, conversation_id: str | None) -> list[HistoryTurn]:
+        if conversation_id is None:
+            return []
+        turns = s.store.turns(acc.id, conversation_id)
+        if turns is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        last = turns[-s.settings.history_turns :] if s.settings.history_turns else []
+        return [
+            HistoryTurn(question=t.question, answer=str(t.response["answer"]["text"])) for t in last
+        ]
+
+    def run(
+        s: Services,
+        acc: Account,
+        body: AskRequest,
+        history: list[HistoryTurn],
+        emit: Emit | None = None,
+    ) -> AskResponse:
+        principals = principals_of(s, acc)
         allowed = s.run_sql is not None and can_query_register(principals, s.directory)
         result: AgentResult = run_agent(
             body.question,
@@ -145,6 +191,12 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
             top_k=body.top_k,
             row_limit=s.settings.sql_row_limit,
             temperature=s.settings.temperature,
+            history=history,
+            guardrails=GuardrailSettings(
+                injection=s.settings.guardrail_injection,
+                grounding=s.settings.guardrail_grounding,
+                pii=s.settings.guardrail_pii,
+            ),
             **({"emit": emit} if emit else {}),
         )
         stats = {
@@ -152,7 +204,18 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
             for step, g in result.generations.items()
         }
         metrics.observe_answer(result.route.value, result.answer.status.value, stats)
-        return AskResponse(
+        for event in result.guardrails:
+            metrics.inc(
+                "reglens_guardrail_events_total",
+                "Guardrail actions by rule and action.",
+                rule=event.rule,
+                action=event.action,
+            )
+        # The turn goes in the given conversation, or a new one titled by the question.
+        cid = body.conversation_id or s.store.create_conversation(
+            acc.id, " ".join(body.question.split())[:TITLE_CHARS]
+        )
+        response = AskResponse(
             answer=result.answer,
             route=result.route.value,
             retrieved=result.retrieved,
@@ -162,23 +225,99 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
             timings_ms=result.timings_ms,
             generation=stats.get("answer"),
             generations=stats,
-            trace_url=s.tracer.record(body.question, body.user, result),
+            trace_url=s.tracer.record(body.question, acc.email, result, session=cid),
+            guardrails=[GuardrailEventOut(**vars(e)) for e in result.guardrails],
+            standalone_question=(result.standalone if result.standalone != body.question else None),
         )
+        response.conversation_id = cid
+        s.store.add_turn(
+            acc.id, cid, body.question, result.standalone, response.model_dump(mode="json")
+        )
+        return response
 
     @app.get("/health", response_model=Health)
     def health(request: Request) -> Health:
         return Health(status="ok", generator=svc(request).llm.name)
 
-    @app.get("/users", response_model=list[DemoUserOut])
-    def users(request: Request) -> list[DemoUserOut]:
+    def me_of(s: Services, acc: Account) -> Me:
+        principals = principals_of(s, acc)
+        allowed = s.run_sql is not None and can_query_register(principals, s.directory)
+        return Me(email=acc.email, name=acc.name, register_allowed=allowed)
+
+    @app.post("/auth/login", response_model=Me)
+    def login(body: LoginRequest, request: Request, response: Response) -> Me:
         s = svc(request)
-        listed = [DemoUserOut(email=e, name=u.name) for e, u in s.directory.users.items()]
-        return [DemoUserOut(email=None, name="Anonymous (public texts only)"), *listed]
+        try:
+            token, acc = s.auth.login(body.email, body.password)
+        except TooManyAttempts as e:
+            metrics.inc("reglens_logins_total", "Login attempts by outcome.", outcome="locked")
+            raise HTTPException(
+                status_code=429, detail="too many failed attempts, try again later"
+            ) from e
+        except LoginFailed as e:
+            metrics.inc("reglens_logins_total", "Login attempts by outcome.", outcome="failed")
+            raise HTTPException(status_code=401, detail="invalid e-mail or password") from e
+        metrics.inc("reglens_logins_total", "Login attempts by outcome.", outcome="ok")
+        response.set_cookie(
+            COOKIE,
+            token,
+            max_age=int(s.settings.session_ttl_hours * 3600),
+            httponly=True,
+            samesite="strict",
+            secure=s.settings.cookie_secure,
+            path="/",
+        )
+        return me_of(s, acc)
+
+    @app.post("/auth/logout", status_code=204)
+    def logout(request: Request, response: Response) -> None:
+        svc(request).auth.logout(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path="/")
+
+    @app.get("/auth/me", response_model=Me)
+    def me(request: Request, acc: CurrentAccount) -> Me:
+        return me_of(svc(request), acc)
+
+    @app.get("/conversations", response_model=list[ConversationOut])
+    def conversations(request: Request, acc: CurrentAccount) -> list[ConversationOut]:
+        return [
+            ConversationOut(**c.model_dump()) for c in svc(request).store.list_conversations(acc.id)
+        ]
+
+    @app.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+    def conversation(
+        conversation_id: str, request: Request, acc: CurrentAccount
+    ) -> ConversationDetail:
+        s = svc(request)
+        summary = next(
+            (c for c in s.store.list_conversations(acc.id) if c.id == conversation_id), None
+        )
+        turns = s.store.turns(acc.id, conversation_id)
+        if summary is None or turns is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return ConversationDetail(
+            **summary.model_dump(),
+            turns=[
+                TurnOut(
+                    question=t.question,
+                    response=AskResponse.model_validate(t.response),
+                    created_at=t.created_at,
+                )
+                for t in turns
+            ],
+        )
+
+    @app.delete("/conversations/{conversation_id}", status_code=204)
+    def delete_conversation(conversation_id: str, request: Request, acc: CurrentAccount) -> None:
+        if not svc(request).store.delete_conversation(acc.id, conversation_id):
+            raise HTTPException(status_code=404, detail="conversation not found")
 
     @app.post("/ask", response_model=AskResponse)
-    def ask(body: AskRequest, request: Request) -> AskResponse:
+    def ask(body: AskRequest, request: Request, acc: CurrentAccount) -> AskResponse:
+        s = svc(request)
+        history = history_of(s, acc, body.conversation_id)
         try:
-            return run(svc(request), body)
+            return run(s, acc, body, history)
         except BudgetExceeded as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
 
@@ -187,9 +326,11 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
         response_class=StreamingResponse,
         responses={200: {"content": {"text/event-stream": {}}}},
     )
-    def ask_stream(body: AskRequest, request: Request) -> StreamingResponse:
+    def ask_stream(body: AskRequest, request: Request, acc: CurrentAccount) -> StreamingResponse:
         s = svc(request)
-        principals_for(s, body.user)  # unknown user → 400 before the stream starts
+        # Errors before the stream starts: 401 (no session), 404 (not your conversation).
+        principals_of(s, acc)
+        history = history_of(s, acc, body.conversation_id)
         events: queue.Queue[Any] = queue.Queue()
 
         def emit(event: str, payload: object) -> None:
@@ -201,7 +342,7 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
 
         def worker() -> None:
             try:
-                response = run(s, body, emit)
+                response = run(s, acc, body, history, emit)
                 events.put(sse("answer", response.model_dump(mode="json")))
             except BudgetExceeded as e:
                 events.put(sse("error", {"status": 503, "detail": str(e)}))
@@ -228,9 +369,9 @@ def create_app(services: Services | None = None, web_dist: str | Path | None = N
         return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
     @app.get("/articles/{chunk_id:path}", response_model=RetrievedChunk)
-    def article(chunk_id: str, request: Request, user: str | None = Query(None)) -> RetrievedChunk:
+    def article(chunk_id: str, request: Request, acc: CurrentAccount) -> RetrievedChunk:
         s = svc(request)
-        chunk = s.search.get_chunk(chunk_id, principals_for(s, user))
+        chunk = s.search.get_chunk(chunk_id, principals_of(s, acc))
         if chunk is None:  # 404 also when forbidden: never reveal that a chunk exists
             raise HTTPException(status_code=404, detail="not found")
         return chunk

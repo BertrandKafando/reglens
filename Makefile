@@ -1,4 +1,4 @@
-.PHONY: install up down lint test corpus ingest ingest-internal sync seed-register api demo-offline web web-test e2e eval
+.PHONY: install up down lint test corpus ingest ingest-internal sync seed-register api vllm-serve user-add users demo-offline web web-test e2e eval
 
 GENERATOR ?= fake
 
@@ -36,6 +36,15 @@ sync:
 
 api:
 	uv run uvicorn reglens.api.app:app --port 8080   # serves web/dist too when built
+
+vllm-serve:
+	wsl -e bash scripts/serve_vllm.sh   # Windows: vLLM in WSL2 on the NVIDIA GPU (Linux: run the script)
+
+user-add:
+	uv run python -m reglens.auth.admin add $(EMAIL) --name "$(NAME)"   # make user-add EMAIL=a@b.c NAME=Alice
+
+users:
+	uv run python -m reglens.auth.admin list
 
 demo-offline:
 	cd web && pnpm build

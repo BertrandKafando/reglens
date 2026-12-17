@@ -4,24 +4,24 @@ import { api, type RetrievedChunk } from "../api/client";
 import type { Strings } from "../i18n";
 import { isInternal, sourceLabel } from "../lib/labels";
 
-type Props = { chunkId: string; user: string | null; s: Strings; onClose: () => void };
+type Props = { chunkId: string; s: Strings; onClose: () => void };
 
 /** Full text of a cited chunk, fetched with the same access check as retrieval.
  * Mounted with key={chunkId}: a new chunk gets a fresh panel (fresh state). */
-export function ArticlePanel({ chunkId, user, s, onClose }: Props) {
+export function ArticlePanel({ chunkId, s, onClose }: Props) {
   const [chunk, setChunk] = useState<RetrievedChunk | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     api
-      .article(chunkId, user)
+      .article(chunkId)
       .then((c) => !cancelled && setChunk(c))
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
     };
-  }, [chunkId, user]);
+  }, [chunkId]);
 
   return (
     <aside

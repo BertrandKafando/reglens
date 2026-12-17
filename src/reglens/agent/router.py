@@ -18,6 +18,8 @@ class Route(StrEnum):
     SQL = "sql"
     BOTH = "both"
     CHAT = "chat"  # no tool: reply from the capability description only
+    # Set by a guardrail before routing (prompt injection), never by the router's model.
+    BLOCKED = "blocked"
 
 
 def parse_route(text: str) -> Route:

@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
+  ApiError,
   api,
   type AskResponse,
-  type DemoUser,
+  type Conversation,
+  type ConversationDetail,
+  type Me,
   type RetrievedChunk,
   type Strategy,
 } from "./api/client";
 import { AnswerCard, AnswerText } from "./components/AnswerCard";
 import { ArticlePanel } from "./components/ArticlePanel";
+import { ConversationList } from "./components/ConversationList";
+import { LoginPage } from "./components/LoginPage";
 import { SourcesPanel } from "./components/SourcesPanel";
 import { SqlPanel } from "./components/SqlPanel";
 import { StepTimeline, type Progress } from "./components/StepTimeline";
@@ -18,7 +23,7 @@ import { isRegister } from "./lib/labels";
 type Turn = {
   id: number;
   question: string;
-  userName: string;
+  standalone?: string; // the rewritten follow-up, when there was one
   progress: Progress;
   retrieved?: RetrievedChunk[];
   streamed: string;
@@ -26,10 +31,40 @@ type Turn = {
   error?: string;
 };
 
+/** The step timeline of a finished answer. */
+function doneProgress(response: AskResponse): Progress {
+  return {
+    route: response.route,
+    registerAllowed: response.register_allowed,
+    // No retrieval ran for small talk: show the step as skipped, not "0 chunks".
+    retrieved:
+      response.route === "chat" || response.route === "blocked"
+        ? undefined
+        : response.retrieved.length,
+    sql: response.sql ?? undefined,
+    tokens: 0,
+    done: true,
+  };
+}
+
+function savedTurns(detail: ConversationDetail): Turn[] {
+  return detail.turns.map((turn, i) => ({
+    id: i,
+    question: turn.question,
+    standalone: turn.response.standalone_question ?? undefined,
+    progress: doneProgress(turn.response),
+    retrieved: turn.response.retrieved,
+    streamed: "",
+    response: turn.response,
+  }));
+}
+
 export default function App() {
   const [lang, setLang] = useState<UiLang>("fr");
-  const [users, setUsers] = useState<DemoUser[]>([]);
-  const [user, setUser] = useState<string | null>(null);
+  // undefined = checking the session, null = signed out.
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [strategy, setStrategy] = useState<Strategy>("A");
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -40,10 +75,14 @@ export default function App() {
 
   useEffect(() => {
     api
-      .users()
-      .then(setUsers)
-      .catch(() => setUsers([{ email: null, name: "Anonymous" }]));
+      .me()
+      .then(setMe)
+      .catch(() => setMe(null));
   }, []);
+
+  useEffect(() => {
+    if (me) refreshConversations();
+  }, [me]);
 
   useEffect(() => {
     // Braces matter: recent browsers return a Promise from scrollIntoView, and an
@@ -51,7 +90,55 @@ export default function App() {
     bottom.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [turns]);
 
-  const userName = users.find((u) => u.email === user)?.name ?? "Anonymous";
+  /** A 401 anywhere means the session ended (expired, logged out, account disabled). */
+  function onApiError(e: unknown): string {
+    if (e instanceof ApiError && e.status === 401) {
+      reset();
+      setMe(null);
+    }
+    return e instanceof Error ? e.message : String(e);
+  }
+
+  function refreshConversations() {
+    api.conversations().then(setConversations).catch(onApiError);
+  }
+
+  function reset() {
+    setConversationId(null);
+    setTurns([]);
+    setOpenChunk(null);
+  }
+
+  async function openConversation(id: string) {
+    if (pending) return;
+    try {
+      const detail = await api.conversation(id);
+      setConversationId(id);
+      setTurns(savedTurns(detail));
+      setOpenChunk(null);
+    } catch (e) {
+      onApiError(e);
+      refreshConversations();
+    }
+  }
+
+  async function deleteConversation(id: string) {
+    try {
+      await api.deleteConversation(id);
+    } catch (e) {
+      onApiError(e);
+    }
+    if (id === conversationId) reset();
+    refreshConversations();
+  }
+
+  async function signOut() {
+    await api.logout().catch(() => undefined);
+    reset();
+    setConversations([]);
+    setMe(null);
+  }
+
   const last = [...turns].reverse().find((turn) => turn.retrieved);
 
   function update(id: number, change: (turn: Turn) => Partial<Turn>) {
@@ -72,13 +159,14 @@ export default function App() {
     if (!q || pending) return;
     const id = Date.now();
     const progress: Progress = { tokens: 0, done: false };
-    setTurns((ts) => [...ts, { id, question: q, userName, progress, streamed: "" }]);
+    setTurns((ts) => [...ts, { id, question: q, progress, streamed: "" }]);
     setQuestion("");
     setPending(true);
     try {
       const response = await api.askStream(
-        { question: q, user, strategy },
+        { question: q, strategy, conversation_id: conversationId },
         {
+          onStandalone: (standalone) => update(id, () => ({ standalone })),
           onRoute: (route, registerAllowed) =>
             update(id, (x) => ({ progress: { ...x.progress, route, registerAllowed } })),
           onRetrieved: (chunks) =>
@@ -95,21 +183,18 @@ export default function App() {
         },
       );
       // The final answer is authoritative: it replaces the streamed text.
-      update(id, (x) => ({
+      update(id, () => ({
         response,
         retrieved: response.retrieved,
-        progress: {
-          ...x.progress,
-          route: response.route,
-          registerAllowed: response.register_allowed,
-          // No retrieval ran for small talk: show the step as skipped, not "0 chunks".
-          retrieved: response.route === "chat" ? undefined : response.retrieved.length,
-          sql: response.sql ?? undefined,
-          done: true,
-        },
+        standalone: response.standalone_question ?? undefined,
+        progress: doneProgress(response),
       }));
+      if (response.conversation_id && response.conversation_id !== conversationId) {
+        setConversationId(response.conversation_id);
+      }
+      refreshConversations();
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
+      const error = onApiError(e);
       update(id, (x) => ({ error, progress: { ...x.progress, done: true } }));
     } finally {
       setPending(false);
@@ -121,8 +206,12 @@ export default function App() {
     void ask(question);
   }
 
+  const toggleLang = () => setLang(lang === "fr" ? "en" : "fr");
   const select =
     "rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none";
+
+  if (me === undefined) return null;
+  if (me === null) return <LoginPage s={s} onLogin={setMe} lang={lang} onToggleLang={toggleLang} />;
 
   return (
     <div className="flex h-full flex-col bg-slate-50 text-slate-900">
@@ -133,21 +222,6 @@ export default function App() {
           </h1>
           <p className="text-xs text-slate-500">{s.tagline}</p>
         </div>
-        <label className="flex items-center gap-2 text-xs text-slate-600">
-          {s.askedAs}
-          <select
-            aria-label={s.askedAs}
-            className={select}
-            value={user ?? ""}
-            onChange={(e) => setUser(e.target.value || null)}
-          >
-            {users.map((u) => (
-              <option key={u.email ?? "anon"} value={u.email ?? ""}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="flex items-center gap-2 text-xs text-slate-600">
           {s.chunking}
           <select
@@ -160,9 +234,22 @@ export default function App() {
             <option value="B">{s.strategyB}</option>
           </select>
         </label>
+        <div className="text-right text-xs" data-testid="me">
+          <p className="font-medium text-slate-800">{me.name}</p>
+          <p className="text-slate-500">
+            {me.email} · {me.register_allowed ? s.registerAccess : s.noRegister}
+          </p>
+        </div>
         <button
           type="button"
-          onClick={() => setLang(lang === "fr" ? "en" : "fr")}
+          onClick={() => void signOut()}
+          className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+        >
+          {s.signOut}
+        </button>
+        <button
+          type="button"
+          onClick={toggleLang}
           className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
         >
           {lang === "fr" ? "EN" : "FR"}
@@ -174,6 +261,17 @@ export default function App() {
       </div>
 
       <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-slate-50 p-4 md:block">
+          <ConversationList
+            conversations={conversations}
+            current={conversationId}
+            s={s}
+            onSelect={(id) => void openConversation(id)}
+            onNew={reset}
+            onDelete={(id) => void deleteConversation(id)}
+          />
+        </aside>
+
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex-1 space-y-6 overflow-y-auto px-5 py-6">
             {turns.length === 0 && (
@@ -196,11 +294,15 @@ export default function App() {
 
             {turns.map((turn) => (
               <div key={turn.id} className="mx-auto max-w-3xl space-y-3">
-                <div className="flex justify-end">
+                <div className="flex flex-col items-end gap-1">
                   <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-indigo-600 px-4 py-2.5 text-white">
-                    <p className="text-[11px] text-indigo-200">{turn.userName}</p>
                     <p>{turn.question}</p>
                   </div>
+                  {turn.standalone && (
+                    <p className="max-w-[85%] text-xs text-slate-500" data-testid="standalone">
+                      ↳ {s.searchedAs}: “{turn.standalone}”
+                    </p>
+                  )}
                 </div>
                 <StepTimeline progress={turn.progress} timings={turn.response?.timings_ms} s={s} />
                 {turn.progress.registerAllowed === false &&
@@ -268,7 +370,7 @@ export default function App() {
           </form>
         </main>
 
-        <aside className="hidden w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-slate-50 p-5 lg:block">
+        <aside className="hidden w-96 shrink-0 overflow-y-auto border-l border-slate-200 bg-slate-50 p-5 xl:block">
           {last?.retrieved ? (
             <SourcesPanel
               chunks={last.retrieved}
@@ -284,9 +386,8 @@ export default function App() {
 
       {openChunk && (
         <ArticlePanel
-          key={`${openChunk}|${user ?? ""}`}
+          key={openChunk}
           chunkId={openChunk}
-          user={user}
           s={s}
           onClose={() => setOpenChunk(null)}
         />

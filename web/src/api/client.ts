@@ -9,7 +9,9 @@ export type AskResponse = Schemas["AskResponse"];
 export type Answer = Schemas["Answer"];
 export type Citation = Schemas["Citation"];
 export type RetrievedChunk = Schemas["RetrievedChunk"];
-export type DemoUser = Schemas["DemoUserOut"];
+export type Me = Schemas["Me"];
+export type Conversation = Schemas["ConversationOut"];
+export type ConversationDetail = Schemas["ConversationDetail"];
 export type Strategy = Schemas["ChunkStrategy"];
 
 export class ApiError extends Error {
@@ -37,6 +39,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, detail);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -45,6 +48,7 @@ export type Route = AskResponse["route"];
 
 /** Progress of a streamed answer (POST /ask/stream); `answer` is the authoritative end. */
 export type StreamHandlers = {
+  onStandalone?: (question: string) => void;
   onRoute?: (route: Route, registerAllowed: boolean) => void;
   onRetrieved?: (chunks: RetrievedChunk[]) => void;
   onSql?: (sql: SqlResult) => void;
@@ -75,6 +79,9 @@ async function askStream(
   for await (const { event, data } of readSse(res.body)) {
     const payload: unknown = JSON.parse(data);
     switch (event) {
+      case "standalone":
+        handlers.onStandalone?.(payload as string);
+        break;
       case "route": {
         const p = payload as { route: Route; register_allowed: boolean };
         handlers.onRoute?.(p.route, p.register_allowed);
@@ -100,13 +107,17 @@ async function askStream(
   throw new ApiError(502, "stream ended without an answer");
 }
 
+// The session is an HttpOnly cookie set by /auth/login: the UI never sees the token.
 export const api = {
   askStream,
-  users: () => request<DemoUser[]>("/users"),
-  ask: (body: AskRequest) =>
-    request<AskResponse>("/ask", { method: "POST", body: JSON.stringify(body) }),
-  article: (chunkId: string, user: string | null) => {
-    const query = user ? `?user=${encodeURIComponent(user)}` : "";
-    return request<RetrievedChunk>(`/articles/${encodeURIComponent(chunkId)}${query}`);
-  },
+  me: () => request<Me>("/auth/me"),
+  login: (email: string, password: string) =>
+    request<Me>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
+  conversations: () => request<Conversation[]>("/conversations"),
+  conversation: (id: string) =>
+    request<ConversationDetail>(`/conversations/${encodeURIComponent(id)}`),
+  deleteConversation: (id: string) =>
+    request<void>(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  article: (chunkId: string) => request<RetrievedChunk>(`/articles/${encodeURIComponent(chunkId)}`),
 };

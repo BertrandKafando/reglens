@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from reglens.api.app import create_app
-from reglens.api.offline import build_offline_services
+from reglens.api.offline import OFFLINE_PASSWORD, build_offline_services
 
 ALICE, BOB, CAROL = (
     "alice.compliance@example.com",
@@ -15,12 +15,29 @@ MIXED = "Which of our critical ICT providers have no exit plan, and what does DO
 
 
 @pytest.fixture(scope="module")
-def client():
-    return TestClient(create_app(build_offline_services()))
+def app():
+    return create_app(build_offline_services())
 
 
-def ask(client, question, user):
-    return client.post("/api/ask", json={"question": question, "user": user}).json()
+@pytest.fixture(scope="module")
+def clients(app):
+    """One logged-in client per demo user (each with its own session cookie)."""
+    out = {}
+    for email in (ALICE, BOB, CAROL):
+        c = TestClient(app)
+        r = c.post("/api/auth/login", json={"email": email, "password": OFFLINE_PASSWORD})
+        assert r.status_code == 200
+        out[email] = c
+    return out
+
+
+@pytest.fixture(scope="module")
+def client(clients):
+    return clients
+
+
+def ask(clients, question, user):
+    return clients[user].post("/api/ask", json={"question": question}).json()
 
 
 def test_mixed_question_runs_validated_sql_on_the_seed(client):
@@ -39,8 +56,8 @@ def test_internal_acl_mirrors_acl_yaml(client):
     carol = {c["doc_id"] for c in ask(client, q, CAROL)["retrieved"]}
     assert "local:exit-plan-standard" in alice  # compliance-team
     assert "local:exit-plan-standard" not in carol  # no group
-    anon = ask(client, q, None)
-    assert {c["doc_id"] for c in anon["retrieved"]} <= {"dora-en"}
+    bob = {c["doc_id"] for c in ask(client, q, BOB)["retrieved"]}
+    assert "local:exit-plan-standard" not in bob  # it-ops only, not compliance-team
 
 
 def test_register_denied_outside_register_readers(client):
@@ -54,8 +71,8 @@ def test_forbidden_chunk_is_404(client):
         c for c in ask(client, "exit plan tested", ALICE)["retrieved"] if c["source"] == "local"
     )
     path = f"/api/articles/{chunk['chunk_id']}"
-    assert client.get(path, params={"user": ALICE}).status_code == 200
-    assert client.get(path, params={"user": CAROL}).status_code == 404
+    assert client[ALICE].get(path).status_code == 200
+    assert client[CAROL].get(path).status_code == 404
 
 
 def test_greeting_is_answered_without_sources(client):

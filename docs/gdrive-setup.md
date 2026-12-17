@@ -74,7 +74,8 @@ changes reach RegLens at the next `make sync` (no push notifications).
 
 ## Production path (not built)
 
-The demo trusts the user picked in the UI and reads groups from `config/groups.yaml`.
+RegLens authenticates its own accounts (e-mail + password, created by the
+administrator) and reads groups from `config/groups.yaml`.
 In production:
 - **identity** comes from SSO (OIDC with Google or Entra ID): the API verifies the JWT
   and takes the e-mail from it, never from a request parameter;

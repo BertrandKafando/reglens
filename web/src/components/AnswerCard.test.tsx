@@ -56,4 +56,25 @@ describe("AnswerCard", () => {
     expect(screen.getByText("Preuves insuffisantes")).toBeInTheDocument();
     expect(screen.queryByText("Citations")).toBeNull();
   });
+
+  it("lists the guardrails that acted, once per kind, without personal data", () => {
+    const response = {
+      ...RESPONSE,
+      guardrails: [
+        { rule: "pii.email", action: "redacted" as const, detail: "" },
+        { rule: "pii.phone", action: "redacted" as const, detail: "" },
+        { rule: "injection.source.override", action: "dropped_source" as const, detail: "c9" },
+      ],
+    };
+    render(<AnswerCard response={response} s={t("en")} onOpen={() => {}} />);
+    const box = screen.getByTestId("guardrails");
+    expect(box).toHaveTextContent("Personal data masked before the model");
+    expect(box).toHaveTextContent(/Source set aside \(it contained instructions\)\s*\(c9\)/);
+    expect(box.querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("shows no guardrail section when none acted", () => {
+    render(<AnswerCard response={RESPONSE} s={t("en")} onOpen={() => {}} />);
+    expect(screen.queryByTestId("guardrails")).toBeNull();
+  });
 });

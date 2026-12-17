@@ -1,6 +1,7 @@
-# Static directory for the demo: which demo user belongs to which groups.
-# RegLens has no real login and no live directory lookup (Google Admin SDK / Entra ID
-# is the documented next step). The caller is a demo user picked in the UI / API.
+# Static directory: which user belongs to which groups, and who may query the register.
+# The caller is the logged-in account (created with `python -m reglens.auth.admin`);
+# an account whose e-mail is not listed here cannot log in. No live directory lookup
+# (Google Admin SDK / Entra ID is the documented next step).
 #
 # The e-mail addresses must be the ones the Drive files are shared with, otherwise
 # nobody matches (deny by default). Placeholders below: put real test accounts in
@@ -24,6 +25,9 @@ users:
   bob.it@example.com:
     name: Bob — IT operations
     groups: [it-ops@example.com]
+  berto@example.com:
+    name: Berto — Administrator (default account, both internal groups)
+    groups: [compliance-team@example.com, it-ops@example.com]
   carol.analyst@example.com:
     name: Carol — Business analyst (no internal group)
     groups: []

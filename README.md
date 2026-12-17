@@ -29,6 +29,7 @@ RegLens also:
 | Sync | Re-ingestion is idempotent (deterministic chunk IDs). A permission change in Drive updates the ACLs **without re-embedding**. Files deleted at the source are removed from the index. |
 | Safe text-to-SQL | A semantic layer (`sql/semantic.yaml`) is injected in the prompt. The sqlglot validator accepts one SELECT on allowlisted tables only and forces a LIMIT. Queries run as a read-only role with a statement timeout. The executed SQL is always shown. |
 | Agent | A router sends each question to the regulation texts, the register (SQL) or both. The SQL result becomes a cited source like an article. Only the directory's register readers can query the register. Greetings and "what can you do?" get a reply from a fixed capability description, with no tool and no regulatory content. |
+| Guardrails | Written in-house, deterministic, unit-tested (`guardrails/`). A prompt-injection attempt in the question is blocked before any model call; a retrieved passage carrying instructions (a booby-trapped Drive document) is dropped before the prompt and withheld from MCP clients. Every number in an answer (deadline, article, amount) must appear in the sources it cites, otherwise the answer is rejected. E-mails, IBANs, phone, card and social-security numbers are masked before the model and in every trace. Each action is shown in the chat, counted in `/metrics` and tagged in Langfuse. |
 | Data sovereignty | The generator sits behind `LLMClient`: an open model served in-house with vLLM, or an API LLM (Claude Haiku 5.5), chosen by config. Both run on the same golden set. |
 | Cost control | Every API call goes through `generation/`. It has a disk cache and a persisted spend ledger capped by `LLM_BUDGET_USD`. |
 | Observability | Langfuse traces each request (retrieval, prompts, tokens, latency, cost). `GET /metrics` serves Prometheus counters and latency histograms. |
@@ -67,9 +68,14 @@ flowchart LR
 Design notes:
 - **Pydantic schemas are the contract** (`schemas.py`). The web chat's TypeScript types
   are *generated* from the OpenAPI schema, and CI fails if they drift.
-- **Identity is a demo user**, mapped to principals through a static directory
-  (`config/groups.yaml`). There is no real login. MCP fixes the identity with
+- **Identity comes from the login session**, never from a request field. Accounts
+  (e-mail + scrypt-hashed password) are created by the administrator only. The
+  e-mail is mapped to principals through a static directory (`config/groups.yaml`);
+  an account outside it cannot log in. MCP fixes the identity with
   `REGLENS_MCP_USER`; it is never a tool argument.
+- **Conversations** are saved per account. A follow-up ("and for the GDPR?") is
+  rewritten into a standalone question before routing and retrieval; the chat shows
+  the rewritten question.
 - **No vendor SDK outside its module.** Google SDKs stay in `sources/`; Anthropic and
   OpenAI-compatible clients stay in `generation/`.
 - **SharePoint** is designed for but not built ([docs/sharepoint.md](docs/sharepoint.md)).
@@ -87,8 +93,10 @@ make demo-offline          # http://localhost:8081
 
 This is the same app with an in-memory keyword search, a SQLite copy of the synthetic
 register and the `FakeClient` generator. The ACLs, agent and SQL validator are real.
-Switch between the demo users to see permissions at work. The Playwright test uses this
-mode. Never use it to measure anything.
+Sign in as any placeholder user of `config/groups.yaml` (for example
+`alice.compliance@example.com` or `carol.analyst@example.com`) with the offline-only
+password `reglens-offline-demo`, to see permissions at work. The Playwright test uses
+this mode. Never use it to measure anything.
 
 ### 2. Full stack with Docker Compose
 
@@ -99,15 +107,23 @@ docker compose exec api python -m reglens.sources.manifest           # download 
 docker compose exec api python -m reglens.ingest.run                 # public regulations
 docker compose exec api python -m reglens.ingest.run --source local  # synthetic internal docs
 docker compose exec api python -m reglens.sql.seed                   # register + read-only role
+docker compose exec -it api python -m reglens.auth.admin add alice@bank.example --name Alice
 open http://localhost:8080
 ```
+
+If `DEFAULT_USER_PASSWORD` is set in `.env`, the API creates the default account
+`berto@example.com` at startup (once; it is in `config/groups.yaml` with both internal
+groups). Other accounts are created with the admin command above.
 
 The first ingestion downloads bge-m3, the re-ranker and the Docling models into the
 `hf-cache` volume. Embeddings and re-ranking run on CPU.
 
 - **API generator:** set `GENERATOR=api` and a budget (`LLM_BUDGET_USD`). For
   credentials, use `ant auth login` or set `ANTHROPIC_API_KEY`.
-- **vLLM:** run vLLM on a GPU host and point `VLLM_BASE_URL` at it.
+- **vLLM:** on a Linux or WSL2 host with an NVIDIA GPU, run `scripts/serve_vllm.sh`
+  (by default Qwen2.5-7B-Instruct-AWQ, which fits 8 GB of VRAM). Then set
+  `GENERATOR=vllm` and `VLLM_MODEL` to the served model. From the compose `api`
+  container the server is reached at `host.docker.internal:8000`.
 - **Google Drive:** see [docs/gdrive-setup.md](docs/gdrive-setup.md).
 - **MCP (Claude Desktop):** see [docs/mcp.md](docs/mcp.md).
 
@@ -117,6 +133,7 @@ The first ingestion downloads bge-m3, the re-ranker and the Docling models into 
 uv sync --extra dev && cp .env.example .env
 docker compose up -d postgres langfuse
 make corpus ingest ingest-internal seed-register
+make user-add EMAIL=you@bank.example NAME=You   # password typed twice; e-mail must be in GROUPS_PATH
 make api                                   # http://localhost:8080 (API + built web chat)
 cd web && pnpm dev                         # http://localhost:5173, hot reload, proxies /api
 make lint test web-test e2e                # ruff, pytest, tsc/lint/Vitest, Playwright
@@ -150,14 +167,16 @@ hand against the source texts; results will be reported on the verified version.
 | ACL propagation delay after a change in Drive | [X] |
 | text-to-SQL execution accuracy (with / without semantic layer) | [X] / [X] |
 | router accuracy (RAG / SQL / both / chat) | [X] |
+| guardrails: injections blocked / false positives on legitimate questions | [X] / [X] |
+| guardrails: answers rejected by the grounding check (wrongly / rightly) | [X] / [X] |
 
 ## Repository layout
 
 ```
-src/reglens/   sources/ ingest/ retrieval/ generation/ sql/ agent/ api/ mcp/ eval/
+src/reglens/   sources/ ingest/ retrieval/ generation/ sql/ agent/ guardrails/ auth/ api/ mcp/ eval/
 web/           Vite + React + TypeScript + Tailwind chat; e2e/ = Playwright
 corpus/        manifest.yaml (sources + SHA-256), internal/ (synthetic docs + acl.yaml)
-config/        groups.yaml (demo users → groups, register readers)
+config/        groups.yaml (users → groups, register readers)
 eval/          golden_v1.jsonl, gate thresholds
 benchmarks/    raw result CSVs
 tests/         unit/ (offline, seconds), integration/ (Postgres)

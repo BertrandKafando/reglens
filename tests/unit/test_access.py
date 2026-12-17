@@ -83,5 +83,6 @@ def test_repo_directory_lets_compliance_and_it_query_the_register():
         "alice.compliance@example.com": True,
         "bob.it@example.com": True,
         "carol.analyst@example.com": False,
+        "berto@example.com": True,
         None: False,
     }

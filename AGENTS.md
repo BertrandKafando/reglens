@@ -46,16 +46,25 @@ Goals
   critical ICT providers have no exit plan, and what does DORA require?").
 - MCP server so an agent (e.g. Claude Desktop) can use these tools.
 - One focused web chat that shows the system at work: streamed answer, citation
-  chips opening the article text, agent steps, SQL + result table, demo-user
-  switcher (same question, different permissions), generator toggle (vLLM / API)
-  with latency, tokens and cost.
+  chips opening the article text, agent steps, SQL + result table, generator
+  toggle (vLLM / API) with latency, tokens and cost.
+- Accounts with e-mail + password (hashed with scrypt, in Postgres schema `app`),
+  created by the administrator only (`python -m reglens.auth.admin`, no
+  self-registration); an account works only if its e-mail is in the directory.
+  Session cookie (HttpOnly, SameSite=Strict, token stored hashed), login
+  throttling. The caller's identity comes from the session, never from a request
+  field: the demo-user switcher is gone (the offline demo and the eval use the
+  placeholder users of `config/groups.yaml`).
+- Saved conversations per account (list, reopen, delete; another account's
+  conversation is "not found"); follow-up questions are rewritten into standalone
+  questions (`condense_v1`) before routing and retrieval.
 
 Non-goals
 - Legal advice. The README, API responses and the web chat state it is a demo,
   not advice.
-- Fine-tuning, real login/SSO, multi-tenant auth, persistent multi-user chat
-  history. The caller's identity is a demo user picked in the UI / API; the web
-  chat is a single-user demo: one focused screen, not a product.
+- Fine-tuning, SSO / OAuth, self-registration, password reset by e-mail,
+  multi-tenant auth. SSO (OIDC with Google or Entra ID) is the documented next
+  step (docs/gdrive-setup.md).
 - Live directory lookups: group membership comes from a static
   `config/groups.yaml`; Google Admin SDK / Entra ID is documented as next step.
 - A working SharePoint connector (interface and mapping documented only).
@@ -71,9 +80,10 @@ Non-goals
   The service account has the Drive role **Editor** on the folder only because Drive
   hides permissions from viewers; the token scope stays `drive.readonly`, so it can
   never write.
-- Laptop CPU for everything except vLLM. vLLM runs on a GPU (free Kaggle/Colab
-  T4 or a rented GPU for ~1 hour). Embeddings and re-ranking run on CPU — fine
-  for this corpus size.
+- Laptop CPU for everything except vLLM. vLLM runs on a GPU: the laptop's own
+  NVIDIA RTX 4060 (8 GB) under WSL2 (`scripts/serve_vllm.sh`, 7B AWQ model, 8k
+  context), or a free Kaggle/Colab T4 / rented GPU. Embeddings and re-ranking run
+  on CPU — fine for this corpus size.
 - **LLM API budget is capped** (`LLM_BUDGET_USD` in `.env`). All API calls go
   through `generation/` clients with caching; never call an API directly.
 - Corpus is public. Raw files are **not committed**: `corpus/manifest.yaml`
@@ -126,7 +136,14 @@ sources/  DocumentSource: list() → {doc_id, version, checksum} | fetch() → b
   └─ agent/    router: RAG | SQL | both → combined answer with citations + SQL shown;
                chat (greeting, "what can you do?") → no tool, reply from the
                capability description, status `conversation` (never regulatory content)
-  └─ api/      FastAPI: POST /ask, POST /ask/stream (SSE: router decision →
+  └─ guardrails/ in-house, deterministic: prompt injection (question blocked → route
+               `blocked`; retrieved chunk with instructions dropped, also for MCP),
+               grounding (numbers of an answer must be in its cited sources, else
+               insufficient evidence), PII masking (question + history before any
+               model, every trace). Events in the response, /metrics, Langfuse tags
+  └─ auth/     accounts (scrypt), sessions, conversations: Postgres schema `app`
+               (MemoryStore for tests / offline); admin CLI creates accounts
+  └─ api/      FastAPI: /auth/login|logout|me, /conversations, POST /ask, POST /ask/stream (SSE: router decision →
                retrieved chunks → tokens → final Answer), GET /articles/{id},
                /health, /metrics; serves the built web chat as static files
                (every route also under /api); api/offline.py = same app with
@@ -150,7 +167,7 @@ reglens/
 ├── Makefile                     # corpus, ingest, eval, up, test
 ├── corpus/manifest.yaml
 ├── corpus/internal/             # synthetic internal docs (source for the Drive folder)
-├── config/groups.yaml           # demo users → groups (static directory)
+├── config/groups.yaml           # users → groups, register readers (static directory)
 ├── src/reglens/
 │   ├── config.py                # pydantic-settings; all tunables here
 │   ├── schemas.py               # Chunk, Citation, Answer, EvalItem (THE contracts)
@@ -206,8 +223,8 @@ reglens/
 - **Web chat**: TypeScript strict, `pnpm`, ESLint + Prettier. API types are
   **generated** from the OpenAPI schema (`openapi-typescript`), never written by
   hand, so the UI cannot drift from `schemas.py`. The UI holds no business
-  logic and no secrets: role and generator are request parameters, access
-  control stays in retrieval. Every answer view shows the disclaimer.
+  logic and no secrets: identity is the session cookie (never a request field),
+  generator is config, access control stays in retrieval. Every answer view shows the disclaimer.
 
 ## 7. Evaluation
 
@@ -275,7 +292,7 @@ tests and one Playwright end-to-end test against the API running `FakeClient`
       question through MCP with citations and the SQL it ran.
 - [x] **Day 8 – Web chat.** `/ask/stream` (SSE); Vite + React + TS app with
       generated API types; streamed answer, citation chips → article panel,
-      agent step timeline, SQL panel with result table, demo-user switcher,
+      agent step timeline, SQL panel with result table,
       disclaimer, FR/EN. Stretch, cut first if late: generator toggle with
       latency/tokens/cost, Langfuse trace link. *Done when* the mixed question
       is answered in the browser with clickable citations and the SQL shown,
@@ -329,6 +346,8 @@ Store raw results as CSV in `benchmarks/` with date, hardware, model versions.
 - Never call a paid API outside `generation/`; never raise the budget.
 - Do not commit corpus files, `.env`, model weights or credentials (including
   the Google service-account JSON key).
+- Never weaken the guardrails (injection, grounding, PII); add a test for every new
+  pattern, including a "must not flag" case of ordinary regulatory wording.
 - Never weaken access control (deny by default, SQL filter, ACL mirroring);
   never widen a scope beyond `drive.readonly`.
 - Keep README results, this file and the day-plan checkboxes up to date.

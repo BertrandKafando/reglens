@@ -5,6 +5,8 @@ rules, without network or cost:
 - router (router_v2): keywords → RAG / SQL / BOTH, CHAT for a bare greeting or a
   question about RegLens;
 - chat (chat_v1): a fixed capability summary, in French or English;
+- follow-up rewrite (condense_v1): "and for X?" / "et pour X ?" becomes the previous
+  question with its subject replaced by X; anything else is returned unchanged;
 - text-to-SQL (sql_v1): a few canned, safe queries on the register, else CANNOT_ANSWER;
 - answer (answer_v1): the first sentence of the first source, cited; a register source
   is summarized from its table; INSUFFICIENT_EVIDENCE when there is no source.
@@ -95,6 +97,23 @@ def fake_chat(user_message: str) -> str:
     )
 
 
+_FOLLOW_UP = re.compile(r"^\s*(?:and|et)\s+(?:for|pour|about|concernant)\s+(.+?)\s*\??\s*$", re.I)
+_SUBJECT = re.compile(r"\b(DORA|GDPR|RGPD|AI Act|BCEAO)\b", re.I)
+
+
+def fake_condense(user_message: str) -> str:
+    conversation, _, latest = user_message.rpartition("Latest message:")
+    latest = latest.strip()
+    m = _FOLLOW_UP.match(latest)
+    questions = [line[6:] for line in conversation.splitlines() if line.startswith("User: ")]
+    if not m or not questions:
+        return latest
+    previous = questions[-1]
+    if _SUBJECT.search(previous):
+        return _SUBJECT.sub(m.group(1), previous, count=1)
+    return f"{previous} ({m.group(1)})"
+
+
 def fake_sql(question: str) -> str:
     for pattern, query in _CANNED_SQL:
         if pattern.search(question):
@@ -138,6 +157,8 @@ class FakeClient:
             text = fake_sql(question)
         elif system.startswith("You handle small talk"):
             text = fake_chat(messages[-1].content)
+        elif system.startswith("You rewrite follow-up questions"):
+            text = fake_condense(messages[-1].content)
         else:
             text = fake_answer(messages[-1].content)
         if on_token:

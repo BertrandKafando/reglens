@@ -41,11 +41,12 @@ def test_tracing_is_off_without_keys():
 def test_one_trace_per_request_with_steps_in_order():
     fake = FakeLangfuse()
     url = LangfuseTracer("pk", "sk", "http://x", client=fake).record(
-        MIXED, "alice@example.com", mixed_result()
+        MIXED, "alice@example.com", mixed_result(), session="conv-1"
     )
     assert url == "http://localhost:3000/trace/1"
     [trace] = fake.traces
     assert trace.kwargs["user_id"] == "alice@example.com"
+    assert trace.kwargs["session_id"] == "conv-1"  # Langfuse Sessions = conversations
     assert trace.kwargs["tags"] == ["route:both"]
     assert trace.kwargs["output"]["sql"].endswith("LIMIT 100")
     assert [g["name"] for g in trace.generations] == ["route", "text_to_sql", "generate"]
@@ -64,3 +65,35 @@ def test_tracing_failure_never_breaks_the_request():
 
     tracer = LangfuseTracer("pk", "sk", "http://x", client=Broken())
     assert tracer.record("q", None, mixed_result()) is None
+
+
+def test_trace_link_uses_the_browser_address():
+    fake = FakeLangfuse()
+    # In Docker the API reaches Langfuse as http://langfuse:3000; a browser cannot.
+    tracer = LangfuseTracer(
+        "pk", "sk", "http://localhost:3000", client=fake, public_url="http://lf.example:8000/"
+    )
+    assert tracer.record(MIXED, None, mixed_result()) == "http://lf.example:8000/trace/1"
+    same = LangfuseTracer("pk", "sk", "http://localhost:3000", client=FakeLangfuse())
+    assert same.record(MIXED, None, mixed_result()) == "http://localhost:3000/trace/1"
+
+
+def test_traces_never_carry_personal_data():
+    calls = Calls()
+    result = run_agent(
+        MIXED + " Contact me at eve@bank.example",
+        ("anyone",),
+        True,
+        calls.retrieve,
+        calls.run_sql,
+        FakeClient(),
+    )
+    fake = FakeLangfuse()
+    LangfuseTracer("pk", "sk", "http://x", client=fake).record(
+        "Contact me at eve@bank.example or 06 12 34 56 78", "alice@example.com", result
+    )
+    [trace] = fake.traces
+    sent = str(trace.kwargs["input"]) + str(trace.kwargs["output"]) + str(trace.generations)
+    assert "eve@bank.example" not in sent and "06 12 34 56 78" not in sent
+    assert "guardrail:redacted" in trace.kwargs["tags"]
+    assert trace.kwargs["metadata"]["guardrails"][0]["rule"] == "pii.email"

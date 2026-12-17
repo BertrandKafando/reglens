@@ -55,6 +55,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/auth/login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Login */
+    post: operations["login_auth_login_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/logout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Logout */
+    post: operations["logout_auth_logout_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/auth/me": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Me */
+    get: operations["me_auth_me_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/conversations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Conversations */
+    get: operations["conversations_conversations_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/conversations/{conversation_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Conversation */
+    get: operations["conversation_conversations__conversation_id__get"];
+    put?: never;
+    post?: never;
+    /** Delete Conversation */
+    delete: operations["delete_conversation_conversations__conversation_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/health": {
     parameters: {
       query?: never;
@@ -64,23 +150,6 @@ export interface paths {
     };
     /** Health */
     get: operations["health_health_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/users": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Users */
-    get: operations["users_users_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -117,20 +186,25 @@ export interface components {
      * @enum {string}
      */
     AnswerStatus: "answered" | "insufficient_evidence" | "refused" | "conversation";
-    /** AskRequest */
+    /**
+     * AskRequest
+     * @description The caller is the logged-in account (session cookie), never a request field.
+     */
     AskRequest: {
+      /** Conversation Id */
+      conversation_id?: string | null;
       /** Question */
       question: string;
       /** @default A */
       strategy: components["schemas"]["ChunkStrategy"];
       /** Top K */
       top_k?: number | null;
-      /** User */
-      user?: string | null;
     };
     /** AskResponse */
     AskResponse: {
       answer: components["schemas"]["Answer"];
+      /** Conversation Id */
+      conversation_id?: string | null;
       generation?: components["schemas"]["GenerationStats"] | null;
       /**
        * Generations
@@ -139,6 +213,11 @@ export interface components {
       generations: {
         [key: string]: components["schemas"]["GenerationStats"];
       };
+      /**
+       * Guardrails
+       * @default []
+       */
+      guardrails: components["schemas"]["GuardrailEventOut"][];
       /** Principals */
       principals: string[];
       /** Register Allowed */
@@ -149,8 +228,10 @@ export interface components {
        * Route
        * @enum {string}
        */
-      route: "rag" | "sql" | "both" | "chat";
+      route: "rag" | "sql" | "both" | "chat" | "blocked";
       sql?: components["schemas"]["SqlResultOut"] | null;
+      /** Standalone Question */
+      standalone_question?: string | null;
       /** Timings Ms */
       timings_ms: {
         [key: string]: number;
@@ -175,12 +256,41 @@ export interface components {
       /** Source Url */
       source_url: string;
     };
-    /** DemoUserOut */
-    DemoUserOut: {
-      /** Email */
-      email: string | null;
-      /** Name */
-      name: string;
+    /** ConversationDetail */
+    ConversationDetail: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /** Turns */
+      turns: components["schemas"]["TurnOut"][];
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** ConversationOut */
+    ConversationOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Id */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
     };
     /** GenerationStats */
     GenerationStats: {
@@ -197,6 +307,24 @@ export interface components {
       /** Output Tokens */
       output_tokens: number;
     };
+    /**
+     * GuardrailEventOut
+     * @description A guardrail that acted on this request. `detail` never holds personal data.
+     */
+    GuardrailEventOut: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "blocked" | "dropped_source" | "rejected_answer" | "redacted";
+      /**
+       * Detail
+       * @default
+       */
+      detail: string;
+      /** Rule */
+      rule: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -208,6 +336,22 @@ export interface components {
       generator: string;
       /** Status */
       status: string;
+    };
+    /** LoginRequest */
+    LoginRequest: {
+      /** Email */
+      email: string;
+      /** Password */
+      password: string;
+    };
+    /** Me */
+    Me: {
+      /** Email */
+      email: string;
+      /** Name */
+      name: string;
+      /** Register Allowed */
+      register_allowed: boolean;
     };
     /**
      * Regulation
@@ -292,6 +436,17 @@ export interface components {
        */
       truncated: boolean;
     };
+    /** TurnOut */
+    TurnOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Question */
+      question: string;
+      response: components["schemas"]["AskResponse"];
+    };
     /** ValidationError */
     ValidationError: {
       /** Context */
@@ -316,9 +471,7 @@ export type $defs = Record<string, never>;
 export interface operations {
   article_articles__chunk_id__get: {
     parameters: {
-      query?: {
-        user?: string | null;
-      };
+      query?: never;
       header?: never;
       path: {
         chunk_id: string;
@@ -413,6 +566,157 @@ export interface operations {
       };
     };
   };
+  login_auth_login_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LoginRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Me"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  logout_auth_logout_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  me_auth_me_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Me"];
+        };
+      };
+    };
+  };
+  conversations_conversations_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationOut"][];
+        };
+      };
+    };
+  };
+  conversation_conversations__conversation_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversationDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_conversation_conversations__conversation_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversation_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   health_health_get: {
     parameters: {
       query?: never;
@@ -429,26 +733,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Health"];
-        };
-      };
-    };
-  };
-  users_users_get: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["DemoUserOut"][];
         };
       };
     };

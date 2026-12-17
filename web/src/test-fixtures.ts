@@ -70,6 +70,7 @@ export const RESPONSE: AskResponse = {
   route: "rag",
   principals: ["anyone", "user:alice@bank.example"],
   register_allowed: true,
+  guardrails: [],
   sql: null,
   timings_ms: { embed: 20, vector_search: 5, keyword_search: 3, rerank: 400 },
   generation: GEN,

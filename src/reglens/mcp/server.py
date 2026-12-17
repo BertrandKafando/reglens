@@ -23,6 +23,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from reglens.api.services import Services
+from reglens.guardrails.injection import drop_injected, find_injection
+from reglens.guardrails.pii import mask
 from reglens.retrieval.access import caller_principals, can_query_register
 from reglens.schemas import DISCLAIMER, ChunkStrategy, RetrievedChunk
 from reglens.sql.text_to_sql import text_to_sql
@@ -55,7 +57,11 @@ def create_server(services: Services, user: str | None) -> MCPServer:
         user may read. Returns the best passages with their exact source (regulation and
         article, or document and section). Cite the source of each passage you use."""
         top_k = max(1, min(top_k, 10))
+        question = mask(question) if services.settings.guardrail_pii else question
         result = services.search.retrieve(question, principals, ChunkStrategy.STRUCTURE, top_k)
+        chunks = result.chunks
+        if services.settings.guardrail_injection:  # the caller is an agent: same risk
+            chunks, _ = drop_injected(chunks)
         return {
             "user": user or "anonymous",
             "passages": [
@@ -67,7 +73,7 @@ def create_server(services: Services, user: str | None) -> MCPServer:
                     "url": c.source_url,
                     "text": c.text,
                 }
-                for c in result.chunks
+                for c in chunks
             ],
             "disclaimer": DISCLAIMER,
         }
@@ -78,6 +84,8 @@ def create_server(services: Services, user: str | None) -> MCPServer:
         chunk = services.search.get_chunk(chunk_id, principals)
         if chunk is None:  # also when forbidden: never reveal that it exists
             return {"error": "not found"}
+        if services.settings.guardrail_injection and find_injection(chunk.text):
+            return {"error": "withheld: the passage contains instructions aimed at AI agents"}
         return {"chunk_id": chunk.chunk_id, "source": _source(chunk), "text": chunk.text}
 
     @server.tool(annotations=READ_ONLY)
@@ -87,6 +95,8 @@ def create_server(services: Services, user: str | None) -> MCPServer:
         SQL query. Returns the executed query and its rows. Synthetic data."""
         if not register_allowed:
             return {"status": "forbidden", "reason": "this user may not query the register"}
+        if services.settings.guardrail_pii:
+            question = mask(question)
         outcome = text_to_sql(
             question, services.llm, services.run_sql, services.settings.sql_row_limit
         )

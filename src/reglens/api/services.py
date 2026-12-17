@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
+from reglens.auth.service import AuthService
+from reglens.auth.store import MemoryStore, Store
 from reglens.config import Settings
 from reglens.generation.base import LLMClient
 from reglens.observability import NoTracer, Tracer
@@ -13,6 +17,8 @@ from reglens.retrieval.access import Directory
 from reglens.retrieval.retriever import RetrievalResult
 from reglens.schemas import ChunkStrategy, Principal, RetrievedChunk
 from reglens.sql.text_to_sql import Executor
+
+log = logging.getLogger(__name__)
 
 
 class Search(Protocol):
@@ -38,6 +44,20 @@ class Services:
     # Runs a validated query as the read-only role. None = SQL tool unavailable.
     run_sql: Executor | None = None
     tracer: Tracer = field(default_factory=NoTracer)
+    # Accounts, sessions and conversations. Postgres in the app (build_services);
+    # the in-memory default is for tests and the offline demo.
+    store: Store = field(default_factory=MemoryStore)
+    auth: AuthService = field(init=False)
+
+    def __post_init__(self) -> None:
+        from datetime import timedelta
+
+        self.auth = AuthService(
+            self.store,
+            self.directory,
+            session_ttl=timedelta(hours=self.settings.session_ttl_hours),
+            max_failures=self.settings.login_max_failures,
+        )
 
 
 class PostgresSearch:
@@ -97,24 +117,48 @@ def build_llm(settings: Settings) -> LLMClient:
             effort=settings.llm_effort,
             api_key=key,
         )
-    raise NotImplementedError("GENERATOR=vllm: the vLLM client arrives with the GPU run")
+    from reglens.generation.vllm import VLLMClient
+
+    key = settings.vllm_api_key.get_secret_value() if settings.vllm_api_key else None
+    return VLLMClient(
+        settings.vllm_model,
+        base_url=settings.vllm_base_url,
+        cache_dir=Path(settings.llm_cache_dir) / "vllm",
+        gpu_usd_per_hour=settings.vllm_gpu_usd_per_hour,
+        api_key=key,
+    )
 
 
 def build_services(settings: Settings) -> Services:
     import os
     from pathlib import Path
 
+    from reglens.auth.admin import ensure_default_account
+    from reglens.auth.store import PostgresStore
     from reglens.observability import build_tracer
     from reglens.retrieval.access import load_directory
 
     os.environ.setdefault("HF_HOME", str(Path(settings.hf_home).resolve()))
+    directory = load_directory(settings.groups_path)
+    store = PostgresStore(settings.database_url)
+    password = settings.default_user_password
+    status = ensure_default_account(
+        store,
+        set(directory.users),
+        settings.default_user_email,
+        settings.default_user_name,
+        password.get_secret_value() if password else None,
+        settings.password_min_length,
+    )
+    (log.info if not status.startswith("skipped") else log.warning)("default account %s", status)
     return Services(
         settings=settings,
-        directory=load_directory(settings.groups_path),
+        directory=directory,
         search=PostgresSearch(settings),
         llm=build_llm(settings),
         run_sql=build_sql_executor(settings),
         tracer=build_tracer(settings),
+        store=store,
     )
 
 

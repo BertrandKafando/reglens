@@ -179,3 +179,42 @@ def test_greeting_in_french_gets_a_french_reply():
     calls = Calls()
     result = run_agent("Bonjour !", ("anyone",), True, calls.retrieve, calls.run_sql, FakeClient())
     assert result.answer.text.startswith("Bonjour")
+
+
+def test_follow_up_is_rewritten_before_routing_and_retrieval():
+    from reglens.agent.followup import HistoryTurn
+
+    calls, events = Calls(), []
+    history = [HistoryTurn(question="What does DORA require on exit plans?", answer="...")]
+    result = run_agent(
+        "And for GDPR?",
+        ("anyone",),
+        False,
+        calls.retrieve,
+        calls.run_sql,
+        FakeClient(),
+        history=history,
+        emit=lambda e, p: events.append((e, p)),
+    )
+    assert result.standalone == "What does GDPR require on exit plans?"
+    assert events[0] == ("standalone", result.standalone)
+    assert "condense" in result.generations
+
+
+def test_no_history_no_rewrite_call():
+    result = run_agent("Exit plans?", ("anyone",), False, Calls().retrieve, None, FakeClient())
+    assert result.standalone == "Exit plans?" and "condense" not in result.generations
+
+
+def test_a_bad_rewrite_keeps_the_original_question():
+    from reglens.agent.followup import HistoryTurn, standalone_question
+    from reglens.generation.base import Generation
+
+    class Empty:
+        name = "x"
+
+        def generate(self, messages, **kw):
+            return Generation(text="  ", model="x")
+
+    q, gen = standalone_question("And for GDPR?", [HistoryTurn(question="a", answer="b")], Empty())
+    assert q == "And for GDPR?" and gen is not None

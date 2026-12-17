@@ -12,6 +12,12 @@ applies unchanged, and the answer carries the executed query.
 Route CHAT (greeting, thanks, "what can you do?") uses no tool: the reply comes from
 the capability description (generation/chat.py) and has status CONVERSATION, never
 regulatory content.
+
+Guardrails (reglens.guardrails), each switchable in settings:
+- personal data is masked in the question and the history before any model sees them;
+- a question attempting prompt injection is blocked (route BLOCKED, status REFUSED);
+- a retrieved chunk carrying instructions is dropped before the prompt is built;
+- an answer whose numbers are not in the sources it cites becomes INSUFFICIENT_EVIDENCE.
 """
 
 from __future__ import annotations
@@ -20,10 +26,15 @@ import hashlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from reglens.agent.followup import HistoryTurn, standalone_question
 from reglens.agent.router import Route, route_question
-from reglens.generation.answer import answer_question
+from reglens.generation.answer import answer_question, blocked_answer, insufficient_answer
 from reglens.generation.base import Generation, LLMClient
 from reglens.generation.chat import answer_chat
+from reglens.guardrails import GuardrailEvent, GuardrailSettings
+from reglens.guardrails.grounding import unsupported_numbers
+from reglens.guardrails.injection import drop_injected, find_injection
+from reglens.guardrails.pii import redact
 from reglens.retrieval.retriever import RetrievalResult
 from reglens.schemas import (
     Answer,
@@ -37,9 +48,11 @@ from reglens.sql.text_to_sql import Executor, SqlOutcome, text_to_sql
 
 REGISTER_TITLE = "Register of information (SYNTHETIC)"
 MAX_ROWS_IN_PROMPT = 30
+ALL_GUARDRAILS = GuardrailSettings()
 
 Retrieve = Callable[[str, Sequence[Principal], ChunkStrategy, int | None], RetrievalResult]
-# Progress events for streaming: ("route" | "retrieved" | "sql" | "token", payload).
+# Progress events for streaming: ("standalone" | "route" | "retrieved" | "sql" | "token",
+# payload). "standalone" is sent only when a follow-up was rewritten.
 Emit = Callable[[str, object], None]
 
 
@@ -56,6 +69,10 @@ class AgentResult:
     register_allowed: bool = False
     generations: dict[str, Generation] = field(default_factory=dict)
     timings_ms: dict[str, float] = field(default_factory=dict)
+    # The question actually routed and searched: the rewrite of a follow-up, else the
+    # question itself (personal data masked).
+    standalone: str = ""
+    guardrails: list[GuardrailEvent] = field(default_factory=list)
 
 
 def register_chunk(outcome: SqlOutcome) -> RetrievedChunk:
@@ -111,9 +128,37 @@ def run_agent(
     row_limit: int = 100,
     temperature: float = 0.0,
     emit: Emit = _silent,
+    history: Sequence[HistoryTurn] = (),
+    guardrails: GuardrailSettings = ALL_GUARDRAILS,
 ) -> AgentResult:
     generations: dict[str, Generation] = {}
     timings: dict[str, float] = {}
+    events: list[GuardrailEvent] = []
+
+    if guardrails.pii:
+        question, kinds = redact(question)
+        events += [GuardrailEvent(f"pii.{k}", "redacted") for k in kinds]
+        history = [
+            HistoryTurn(question=redact(t.question)[0], answer=redact(t.answer)[0]) for t in history
+        ]
+    if guardrails.injection and (rules := find_injection(question)):
+        events += [GuardrailEvent(f"injection.{r}", "blocked") for r in rules]
+        emit("route", {"route": Route.BLOCKED.value, "register_allowed": register_allowed})
+        return AgentResult(
+            route=Route.BLOCKED,
+            answer=blocked_answer(question, llm.name),
+            retrieved=[],
+            register_allowed=register_allowed,
+            standalone=question,
+            guardrails=events,
+        )
+
+    asked = question
+    question, gen = standalone_question(question, history, llm)
+    if gen:
+        generations["condense"], timings["condense"] = gen, gen.latency_ms
+    if question != asked:
+        emit("standalone", question)
 
     route, gen = route_question(question, llm)
     if gen:
@@ -138,6 +183,8 @@ def run_agent(
             register_allowed=register_allowed,
             generations=generations,
             timings_ms=timings,
+            standalone=question,
+            guardrails=events,
         )
 
     retrieved: list[RetrievedChunk] = []
@@ -145,6 +192,9 @@ def run_agent(
         result = retrieve(question, principals, strategy, top_k)
         retrieved = result.chunks
         timings.update(result.timings_ms)
+        if guardrails.injection:
+            retrieved, dropped = drop_injected(retrieved)
+            events += dropped
         emit("retrieved", retrieved)
 
     outcome: SqlOutcome | None = None
@@ -165,6 +215,10 @@ def run_agent(
     )
     if gen:
         generations["answer"], timings["generate"] = gen, gen.latency_ms
+    grounded = guardrails.grounding and answer.status is AnswerStatus.ANSWERED
+    if grounded and (missing := unsupported_numbers(answer.text, sources, question)):
+        events.append(GuardrailEvent("grounding.number", "rejected_answer", ", ".join(missing)))
+        answer = insufficient_answer(question, answer.generator)
     if outcome and outcome.executed_sql and answer.status is AnswerStatus.ANSWERED:
         answer = answer.model_copy(update={"sql": outcome.executed_sql})
     return AgentResult(
@@ -175,4 +229,6 @@ def run_agent(
         register_allowed=register_allowed,
         generations=generations,
         timings_ms=timings,
+        standalone=question,
+        guardrails=events,
     )
