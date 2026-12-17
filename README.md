@@ -146,6 +146,29 @@ All numbers are measured. Raw CSVs live in `benchmarks/` with date, hardware and
 model versions. **Unmeasured values stay `[X]`.** The golden set is being verified by
 hand against the source texts; results will be reported on the verified version.
 
+### Re-ranker: quality vs latency (draft)
+
+Measured on 2026-12-17 on a laptop CPU (Intel Core, 16 threads), chunking A, golden_v1
+**draft, not yet verified by hand** (58 items, 46 answerable), generator `fake`, so the
+latency is retrieval and re-ranking only. Raw rows: `benchmarks/eval_summary.csv`.
+
+| Re-ranker | Candidates | recall@5 | MRR | total p50 / p95 |
+|---|---|---|---|---|
+| none (RRF only) | – | 0.748 | 0.608 | 0.18 s / 0.23 s |
+| BAAI/bge-reranker-v2-m3 | 5 | 0.748 | 0.717 | 10.8 s / 11.0 s |
+| BAAI/bge-reranker-v2-m3 | 10 | 0.926 | 0.823 | 18.6 s / 21.8 s |
+| BAAI/bge-reranker-v2-m3 | 20 | **0.991** | **0.880** | 35.6 s / 74.4 s |
+| **cross-encoder/mmarco-mMiniLMv2-L12-H384-v1** (default) | 20 | 0.959 | 0.823 | **3.8 s / 4.3 s** |
+| cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | 30 | 0.959 | 0.823 | 5.6 s / 6.4 s |
+
+Re-ranking is needed: without it recall@5 drops to 0.75. The light multilingual
+cross-encoder (Apache-2.0, ~0.1B parameters) divides latency by about 10 for 0.03 of
+recall@5, so it is the default. `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` gives the best
+recall when latency matters less (or on a GPU). Both will be re-measured on the verified
+golden set.
+
+### Main results
+
 | Metric | Chunking A (per article) | Chunking B (fixed size) |
 |---|---|---|
 | recall@5 | [X] | [X] |

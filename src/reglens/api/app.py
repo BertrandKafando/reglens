@@ -21,14 +21,17 @@ Every route also answers under /api (what the web chat calls), and the built web
 from __future__ import annotations
 
 import json
+import logging
 import os
 import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
+import anyio
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -60,6 +63,7 @@ from reglens.schemas import DISCLAIMER, Principal, RetrievedChunk
 from reglens.sql.text_to_sql import SqlOutcome
 
 _DONE = object()
+log = logging.getLogger(__name__)
 COOKIE = "reglens_session"
 TITLE_CHARS = 80
 
@@ -143,11 +147,35 @@ def _current_account(request: Request) -> Account:
 CurrentAccount = Annotated[Account, Depends(_current_account)]
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Real deployment (no injected services): build them and load the models before
+    serving, so the first question does not pay for loading bge-m3 and the re-ranker."""
+    if app.state.services is None:
+        from reglens.config import get_settings
+
+        if get_settings().warmup_models:
+            await anyio.to_thread.run_sync(_warm_up, app)
+    yield
+
+
+def _warm_up(app: FastAPI) -> None:
+    from reglens.api.services import build_services
+    from reglens.config import get_settings
+
+    services = build_services(get_settings())
+    warm_up = getattr(services.search, "warm_up", None)
+    if warm_up:
+        log.warning("models loaded in %.1f s", warm_up())
+    app.state.services = services
+
+
 def create_app(services: Services | None = None, web_dist: str | Path | None = None) -> FastAPI:
     app = FastAPI(
         title="RegLens API",
         version="0.1.0",
         description=f"RAG copilot on financial regulation. {DISCLAIMER}",
+        lifespan=_lifespan,
     )
     app.state.services = services
     metrics = app.state.metrics = Metrics()

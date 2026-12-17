@@ -45,11 +45,16 @@ class Settings(BaseSettings):
     ocr_min_chars_per_page: int = Field(200, ge=0)
 
     # --- Retrieval ---------------------------------------------------------
-    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    # Light multilingual cross-encoder: ~10x faster than BAAI/bge-reranker-v2-m3 on CPU for
+    # slightly lower recall (benchmarks/eval_summary.csv, rerank sweep 2026-12-17).
+    # Set RERANKER_MODEL=BAAI/bge-reranker-v2-m3 for maximum quality.
+    reranker_model: str = "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
     candidates_per_retriever: int = Field(30, gt=0)
     rrf_k: int = Field(60, gt=0)
     # Fused candidates sent to the cross-encoder (its cost grows linearly with this).
     rerank_candidates: int = Field(20, gt=0)
+    # Load the embedder and the re-ranker at API startup instead of on the first question.
+    warmup_models: bool = True
     top_k: int = Field(5, gt=0)
 
     # --- Generation --------------------------------------------------------

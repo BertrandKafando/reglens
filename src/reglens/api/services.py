@@ -84,6 +84,16 @@ class PostgresSearch:
         )
         self.reranker = CrossEncoderReranker(settings.reranker_model)
 
+    def warm_up(self) -> float:
+        """Load the embedder and the re-ranker now (seconds taken), not on the first
+        question: loading them is most of a cold request's latency."""
+        import time
+
+        start = time.perf_counter()
+        self.embedder.embed(["warm-up"])
+        self.reranker.score("warm-up", ["warm-up"])
+        return time.perf_counter() - start
+
     def retrieve(self, question, principals, strategy, top_k):
         from reglens.retrieval.retriever import Retriever
 

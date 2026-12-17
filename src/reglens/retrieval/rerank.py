@@ -10,7 +10,7 @@ class Reranker(Protocol):
 
 
 class CrossEncoderReranker:
-    """bge-reranker-v2-m3 (multilingual) on CPU. Loaded lazily, on first use.
+    """Multilingual cross-encoder (settings.reranker_model) on CPU. Loaded lazily, on first use.
 
     Returns raw logits: the default sigmoid saturates at 1.0 for relevant passages,
     which erases their order (measured on the first real query, 2026-12-10).

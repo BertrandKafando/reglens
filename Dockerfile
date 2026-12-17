@@ -47,6 +47,6 @@ RUN useradd --create-home --uid 1000 reglens \
 USER reglens
 
 EXPOSE 8080
-HEALTHCHECK --interval=10s --timeout=3s --start-period=20s \
+HEALTHCHECK --interval=10s --timeout=3s --start-period=120s \
     CMD curl -fsS http://localhost:8080/health || exit 1
 CMD ["uvicorn", "reglens.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
