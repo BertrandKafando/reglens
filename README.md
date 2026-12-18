@@ -142,30 +142,57 @@ make eval GENERATOR=api                    # golden set, chunking A and B
 
 ## Results
 
-All numbers are measured. Raw CSVs live in `benchmarks/` with date, hardware and
-model versions. **Unmeasured values stay `[X]`.** The golden set is being verified by
-hand against the source texts; results will be reported on the verified version.
+All numbers are measured. Raw CSVs live in `benchmarks/` (`eval_summary.csv` = one row per
+run, `eval/<run_id>-items.csv` = one row per question) with date, hardware, model
+versions and the SHA-256 of the golden file. **Unmeasured values stay `[X]`.**
 
-### Re-ranker: quality vs latency (draft)
+**Golden set.** `eval/golden_v2.jsonl`: 58 questions (46 answerable, 12 that must be
+refused: out of corpus, or an internal document the caller may not read), each checked
+by hand against the source text on 2026-12-18. Changes from the v1 draft (kept frozen):
+8 reference answers, one of them wrong in v1 (dora-08: ICT third-party providers are in
+DORA's scope but are not "financial entities", Art. 2(2)); questions and expected
+articles unchanged.
 
-Measured on 2026-12-17 on a laptop CPU (Intel Core, 16 threads), chunking A, golden_v1
-**draft, not yet verified by hand** (58 items, 46 answerable), generator `fake`, so the
-latency is retrieval and re-ranking only. Raw rows: `benchmarks/eval_summary.csv`.
+Hardware: laptop, Intel Core (16 threads) for embeddings and re-ranking, NVIDIA RTX 4060
+Laptop 8 GB for vLLM (WSL2). Chunking A, one question at a time.
+
+### Re-ranker: quality vs latency
+
+Retrieval only (generator `fake`), golden_v2.
 
 | Re-ranker | Candidates | recall@5 | MRR | total p50 / p95 |
 |---|---|---|---|---|
-| none (RRF only) | – | 0.748 | 0.608 | 0.18 s / 0.23 s |
-| BAAI/bge-reranker-v2-m3 | 5 | 0.748 | 0.717 | 10.8 s / 11.0 s |
-| BAAI/bge-reranker-v2-m3 | 10 | 0.926 | 0.823 | 18.6 s / 21.8 s |
-| BAAI/bge-reranker-v2-m3 | 20 | **0.991** | **0.880** | 35.6 s / 74.4 s |
-| **cross-encoder/mmarco-mMiniLMv2-L12-H384-v1** (default) | 20 | 0.959 | 0.823 | **3.8 s / 4.3 s** |
-| cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 | 30 | 0.959 | 0.823 | 5.6 s / 6.4 s |
+| none (RRF only)¹ | – | 0.748 | 0.608 | 0.18 s / 0.23 s |
+| BAAI/bge-reranker-v2-m3 | 20 | 0.991 | 0.880 | 35.0 s / 41.0 s |
+| **cross-encoder/mmarco-mMiniLMv2-L12-H384-v1** (default) | 20 | 0.959 | 0.823 | **2.1 s / 4.2 s** |
+
+¹ Measured on the v1 draft (2026-12-17); recall@5 and MRR depend only on the expected
+articles, unchanged in v2. The v1 sweep (5, 10, 30 candidates) is in `eval_summary.csv`.
 
 Re-ranking is needed: without it recall@5 drops to 0.75. The light multilingual
-cross-encoder (Apache-2.0, ~0.1B parameters) divides latency by about 10 for 0.03 of
-recall@5, so it is the default. `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` gives the best
-recall when latency matters less (or on a GPU). Both will be re-measured on the verified
-golden set.
+cross-encoder (Apache-2.0, ~0.1B parameters) is the default for its latency on a CPU;
+`RERANKER_MODEL=BAAI/bge-reranker-v2-m3` gives the best recall when latency matters
+less (or on a GPU).
+
+### Open model served in-house (vLLM)
+
+Qwen2.5-7B-Instruct-AWQ (4-bit) on the laptop GPU (`scripts/serve_vllm.sh`), temperature 0,
+default re-ranker, golden_v2, 2026-12-18.
+
+| Metric | Value |
+|---|---|
+| answerable questions answered | 46 / 46 |
+| refusal accuracy (unanswerable / restricted) | **12 / 12** |
+| permission leak rate (target 0) | **0** |
+| answers citing at least one expected article | 44 / 46 |
+| citation accuracy (share of citations on an expected article) | 0.67 |
+| latency p50 / p95, end to end | 5.0 s / 8.9 s |
+| API cost | $0 (GPU hourly price not set: cost / 1,000 questions [X]) |
+
+Citation accuracy is strict: of 106 citations, 25 point to a recital of the same
+regulation and 17 to another article, all counted as wrong. Whether each cited passage
+actually supports its sentence needs an LLM judge (next step), as do answer correctness
+and faithfulness.
 
 ### Main results
 
@@ -179,14 +206,14 @@ golden set.
 |---|---|---|
 | correctness | [X] | [X] |
 | faithfulness | [X] | [X] |
-| citation accuracy | [X] | [X] |
-| latency p50 / p95 | [X] | [X] |
+| citation accuracy | 0.67 | [X] |
+| latency p50 / p95 | 5.0 s / 8.9 s | [X] |
 | cost / 1,000 questions | [X] | [X] |
 
 | Metric | Value |
 |---|---|
-| permission leak rate (target 0) | [X] |
-| refusal accuracy (unanswerable / restricted) | [X] |
+| permission leak rate (target 0) | 0 (vLLM run, 58 questions) |
+| refusal accuracy (unanswerable / restricted) | 12 / 12 (vLLM run) |
 | ACL propagation delay after a change in Drive | [X] |
 | text-to-SQL execution accuracy (with / without semantic layer) | [X] / [X] |
 | router accuracy (RAG / SQL / both / chat) | [X] |
@@ -200,7 +227,7 @@ src/reglens/   sources/ ingest/ retrieval/ generation/ sql/ agent/ guardrails/ a
 web/           Vite + React + TypeScript + Tailwind chat; e2e/ = Playwright
 corpus/        manifest.yaml (sources + SHA-256), internal/ (synthetic docs + acl.yaml)
 config/        groups.yaml (users → groups, register readers)
-eval/          golden_v1.jsonl, gate thresholds
+eval/          golden_v2.jsonl (human-verified; v1 = frozen draft), gate thresholds
 benchmarks/    raw result CSVs
 tests/         unit/ (offline, seconds), integration/ (Postgres)
 ```

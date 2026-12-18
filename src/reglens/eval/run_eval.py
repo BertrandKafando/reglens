@@ -171,7 +171,7 @@ def write_csv(path: Path, rows: list[dict], append: bool = False) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--golden", default="eval/golden_v1.jsonl")
+    parser.add_argument("--golden", default="eval/golden_v2.jsonl")
     parser.add_argument("--directory", default="config/groups.yaml", help="demo users")
     parser.add_argument("--strategy", nargs="+", choices=["A", "B"], default=["A", "B"])
     parser.add_argument("--no-rerank", action="store_true", help="keep the RRF order")

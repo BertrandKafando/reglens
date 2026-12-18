@@ -1,7 +1,7 @@
 # Quality gate thresholds (eval/gate.py, in CI).
 # null = not enforced yet. Set them from the first measured baseline (Day 3),
 # never from a guess.
-golden: golden_v1.jsonl
+golden: golden_v2.jsonl  # v1 = unverified draft, frozen; v2 = human-verified (2026-12-18)
 thresholds:
   recall_at_5: null
   mrr: null

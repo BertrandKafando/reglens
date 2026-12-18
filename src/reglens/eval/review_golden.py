@@ -65,7 +65,7 @@ def render(items, texts, max_chars: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--golden", default="eval/golden_v1.jsonl")
+    parser.add_argument("--golden", default="eval/golden_v2.jsonl")
     parser.add_argument("--out", default=".cache/golden_review.md")
     parser.add_argument("--max-chars", type=int, default=2500)
     args = parser.parse_args(argv)

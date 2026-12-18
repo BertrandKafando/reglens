@@ -181,7 +181,8 @@ reglens/
 │   ├── mcp/
 │   └── eval/                    # metrics, judge, run_eval, gate
 ├── eval/
-│   ├── golden_v1.jsonl          # hand-checked, frozen
+│   ├── golden_v1.jsonl          # first draft, frozen
+│   ├── golden_v2.jsonl          # hand-checked against the sources (2026-12-18), used by the eval
 │   └── gate.yaml                # thresholds
 ├── benchmarks/                  # raw CSV results + notebook for the vLLM run
 ├── tests/{unit,integration}/
@@ -228,7 +229,7 @@ reglens/
 
 ## 7. Evaluation
 
-Golden set (`eval/golden_v1.jsonl`): 40–60 items
+Golden set (`eval/golden_v2.jsonl`; v1 = the unverified draft, kept frozen): 40–60 items
 `{question, language, expected_articles[], reference_answer, user}`,
 including unanswerable questions and **permission pairs** (same question asked
 by a user who can and a user who cannot read the internal document).
