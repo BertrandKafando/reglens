@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Dark mode follows a `dark` class on <html> (src/lib/theme.ts), not only the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -8,4 +11,8 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+.dark {
+  color-scheme: dark; /* native scrollbars, inputs and selects */
 }

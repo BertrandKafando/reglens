@@ -27,38 +27,44 @@ export function ArticlePanel({ chunkId, s, onClose }: Props) {
     <aside
       role="dialog"
       aria-label={chunk ? sourceLabel(chunk) : "source"}
-      className="fixed inset-y-0 right-0 z-20 flex w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl"
+      className="fixed inset-y-0 right-0 z-20 flex w-full max-w-xl flex-col border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl"
     >
-      <header className="flex items-start gap-3 border-b border-slate-100 p-5">
+      <header className="flex items-start gap-3 border-b border-slate-100 dark:border-slate-800 p-5">
         <div className="min-w-0">
-          <p className="text-xs text-slate-500">{chunk?.doc_title}</p>
-          <h2 className="text-lg font-semibold text-slate-900">
+          <p className="text-xs text-slate-500 dark:text-slate-400">{chunk?.doc_title}</p>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
             {chunk ? sourceLabel(chunk) : "…"}
           </h2>
-          {chunk?.chapter && <p className="text-xs text-slate-500">{chunk.chapter}</p>}
+          {chunk?.chapter && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{chunk.chapter}</p>
+          )}
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="ml-auto rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-slate-100"
+          className="ml-auto rounded-lg px-2 py-1 text-sm text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
         >
           {s.close} ✕
         </button>
       </header>
       <div className="flex-1 overflow-y-auto p-5">
-        {error && <p className="text-sm text-rose-700">{error}</p>}
+        {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
         {chunk && (
           <>
-            <p className="leading-relaxed whitespace-pre-line text-slate-800">{chunk.text}</p>
+            <p className="leading-relaxed whitespace-pre-line text-slate-800 dark:text-slate-200">
+              {chunk.text}
+            </p>
             <a
               href={chunk.source_url}
               target="_blank"
               rel="noreferrer"
-              className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-indigo-700 hover:underline"
+              className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:underline"
             >
               {s.openSource} ↗
             </a>
-            {isInternal(chunk) && <p className="mt-2 text-xs text-amber-800">🔒 {s.sourcesHint}</p>}
+            {isInternal(chunk) && (
+              <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">🔒 {s.sourcesHint}</p>
+            )}
           </>
         )}
       </div>

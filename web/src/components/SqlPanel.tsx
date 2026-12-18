@@ -4,10 +4,14 @@ import type { Strings } from "../i18n";
 type Props = { sql: SqlResult; s: Strings; open?: boolean };
 
 const STATUS_STYLE: Record<SqlResult["status"], string> = {
-  answered: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  refused: "bg-slate-100 text-slate-700 ring-slate-200",
-  rejected: "bg-rose-50 text-rose-800 ring-rose-200",
-  error: "bg-rose-50 text-rose-800 ring-rose-200",
+  answered:
+    "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 ring-emerald-200 dark:ring-emerald-800",
+  refused:
+    "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-slate-200 dark:ring-slate-800",
+  rejected:
+    "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 ring-rose-200 dark:ring-rose-800",
+  error:
+    "bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 ring-rose-200 dark:ring-rose-800",
 };
 
 /** The SQL the model wrote, the SQL that ran, and its result: always shown, never hidden. */
@@ -19,9 +23,9 @@ export function SqlPanel({ sql, s, open = true }: Props) {
     <details
       open={open}
       data-testid="sql-panel"
-      className="rounded-2xl border border-slate-200 bg-white shadow-sm"
+      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm"
     >
-      <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900">
+      <summary className="flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
         <span aria-hidden>▦</span>
         {s.sqlTitle}
         <span
@@ -30,30 +34,34 @@ export function SqlPanel({ sql, s, open = true }: Props) {
           {status}
         </span>
         {sql.status === "answered" && (
-          <span className="text-xs font-normal text-slate-500">
+          <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
             {sql.rows.length} {s.sqlRows}
             {sql.truncated && ` · ${s.sqlTruncated}`}
           </span>
         )}
       </summary>
 
-      <div className="space-y-3 border-t border-slate-100 px-4 py-3">
-        {sql.reason && <p className="text-sm text-slate-700">{sql.reason}</p>}
+      <div className="space-y-3 border-t border-slate-100 dark:border-slate-800 px-4 py-3">
+        {sql.reason && <p className="text-sm text-slate-700 dark:text-slate-300">{sql.reason}</p>}
 
         {showGenerated && (
           <figure>
-            <figcaption className="mb-1 text-xs text-slate-500">{s.sqlGenerated}</figcaption>
-            <pre className="overflow-x-auto rounded-lg bg-slate-100 p-2.5 text-xs text-slate-800">
+            <figcaption className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+              {s.sqlGenerated}
+            </figcaption>
+            <pre className="overflow-x-auto rounded-lg bg-slate-100 dark:bg-slate-800 p-2.5 text-xs text-slate-800 dark:text-slate-200">
               {sql.generated_sql}
             </pre>
           </figure>
         )}
         {sql.executed_sql && (
           <figure>
-            <figcaption className="mb-1 text-xs text-slate-500">{s.sqlExecuted}</figcaption>
+            <figcaption className="mb-1 text-xs text-slate-500 dark:text-slate-400">
+              {s.sqlExecuted}
+            </figcaption>
             <pre
               data-testid="executed-sql"
-              className="overflow-x-auto rounded-lg bg-slate-900 p-2.5 text-xs text-emerald-200"
+              className="overflow-x-auto rounded-lg bg-slate-900 dark:bg-slate-950 p-2.5 text-xs text-emerald-200"
             >
               {sql.executed_sql}
             </pre>
@@ -61,9 +69,9 @@ export function SqlPanel({ sql, s, open = true }: Props) {
         )}
 
         {sql.columns.length > 0 && (
-          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200">
+          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-50 text-slate-600">
+              <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400">
                 <tr>
                   {sql.columns.map((c) => (
                     <th key={c} scope="col" className="px-2.5 py-1.5 font-medium">
@@ -72,12 +80,19 @@ export function SqlPanel({ sql, s, open = true }: Props) {
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {sql.rows.map((row, i) => (
                   <tr key={i}>
                     {row.map((v, j) => (
-                      <td key={j} className="px-2.5 py-1.5 whitespace-nowrap text-slate-800">
-                        {v === null ? <span className="text-slate-400">∅</span> : String(v)}
+                      <td
+                        key={j}
+                        className="px-2.5 py-1.5 whitespace-nowrap text-slate-800 dark:text-slate-200"
+                      >
+                        {v === null ? (
+                          <span className="text-slate-400 dark:text-slate-500">∅</span>
+                        ) : (
+                          String(v)
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -86,7 +101,7 @@ export function SqlPanel({ sql, s, open = true }: Props) {
             </table>
           </div>
         )}
-        <p className="text-[11px] text-slate-500">{s.sqlSynthetic}</p>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">{s.sqlSynthetic}</p>
       </div>
     </details>
   );

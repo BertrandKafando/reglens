@@ -16,8 +16,8 @@ type Step = { label: string; detail?: string; state: State; ms?: number };
 const DOT: Record<State, string> = {
   done: "bg-emerald-500",
   active: "animate-pulse bg-indigo-500",
-  waiting: "bg-slate-300",
-  skipped: "bg-slate-200",
+  waiting: "bg-slate-300 dark:bg-slate-600",
+  skipped: "bg-slate-200 dark:bg-slate-700",
 };
 
 /** What the agent did, step by step: router → retrieval → SQL → answer. */
@@ -99,14 +99,18 @@ export function StepTimeline({
         <li
           key={step.label}
           data-state={step.state}
-          className={`flex items-center gap-1.5 ${step.state === "skipped" ? "text-slate-400 line-through" : "text-slate-600"}`}
+          className={`flex items-center gap-1.5 ${step.state === "skipped" ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-600 dark:text-slate-400"}`}
         >
-          {i > 0 && <span className="mr-1.5 text-slate-300">→</span>}
+          {i > 0 && <span className="mr-1.5 text-slate-300 dark:text-slate-600">→</span>}
           <span className={`h-2 w-2 rounded-full ${DOT[step.state]}`} aria-hidden />
           <span className="font-medium">{step.label}</span>
-          {step.detail && <span className="text-slate-500">· {step.detail}</span>}
+          {step.detail && (
+            <span className="text-slate-500 dark:text-slate-400">· {step.detail}</span>
+          )}
           {step.ms !== undefined && (
-            <span className="font-mono text-[10px] text-slate-400">{Math.round(step.ms)} ms</span>
+            <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
+              {Math.round(step.ms)} ms
+            </span>
           )}
         </li>
       ))}

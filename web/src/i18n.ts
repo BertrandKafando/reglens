@@ -74,6 +74,8 @@ const strings = {
     searchedAs: "Searched as",
     registerAccess: "Register access",
     noRegister: "No register access",
+    themeDark: "Dark mode",
+    themeLight: "Light mode",
   },
   fr: {
     tagline: "Copilote réglementaire — DORA · RGPD · AI Act · BCEAO",
@@ -149,6 +151,8 @@ const strings = {
     searchedAs: "Recherché comme",
     registerAccess: "Accès au registre",
     noRegister: "Sans accès au registre",
+    themeDark: "Mode sombre",
+    themeLight: "Mode clair",
   },
 } as const;
 
